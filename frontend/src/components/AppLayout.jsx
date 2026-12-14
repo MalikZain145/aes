@@ -89,7 +89,11 @@ export default function AppLayout() {
   };
   const outlet = useOutlet();
   const isAdmin = admin?.role === 'admin';
-  const navItems = SIDEBAR_BY_ROLE[admin?.role] || SIDEBAR;
+  // items marked mainOnly (e.g. Sign-in Records) show for the main Controller account only
+  const navItems = useMemo(
+    () => (SIDEBAR_BY_ROLE[admin?.role] || SIDEBAR).filter((i) => !i.mainOnly || admin?.isMain),
+    [admin?.role, admin?.isMain],
+  );
   const groups = useMemo(() => groupNav(navItems), [navItems]);
   const crumb = useMemo(() => crumbFor(location.pathname, navItems), [location.pathname, navItems]);
 

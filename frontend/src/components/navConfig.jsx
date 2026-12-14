@@ -8,7 +8,7 @@ import {
   LayoutDashboard, BookOpen, Users, DoorOpen, Upload, CalendarRange, CalendarClock,
   Contact, FileBarChart2, Info, GraduationCap, Building2, Layers,
   CalendarDays, FileSpreadsheet, Download, BarChart3,
-  UserCheck, ClipboardList, Sparkles, Award, ShieldCheck,
+  UserCheck, ClipboardList, Sparkles, Award, ShieldCheck, History,
 } from 'lucide-react';
 
 /* ── Sidebar (grouped, real routes only) ── */
@@ -17,6 +17,7 @@ export const SIDEBAR = [
   { section: 'Main' },
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/staff', label: 'Exam Cell Accounts', icon: ShieldCheck },
+  { to: '/sign-ins', label: 'Sign-in Records', icon: History, mainOnly: true },
 
   { section: 'Academics' },
   { to: '/courses', label: 'Courses', icon: BookOpen },

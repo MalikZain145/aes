@@ -3,6 +3,7 @@ const User = require('../models/User');
 const { logActivity } = require('../utils/logger');
 const { isDefaultPassword, checkPasswordPolicy, clientIp } = require('../utils/security');
 const { forgetUser } = require('../middleware/auth');
+const { recordSignIn } = require('../utils/loginRecord');
 
 const MAX_FAILED = 5;                    // wrong passwords before the account is locked
 const LOCK_MINUTES = 15;                 // lock duration
@@ -78,6 +79,7 @@ exports.login = async (req, res) => {
   }
 
   if (user.isLocked()) {
+    recordSignIn(req, user, 'locked');
     const mins = Math.max(1, Math.ceil((user.lockUntil.getTime() - Date.now()) / 60000));
     return res.status(423).json({ error: `Too many wrong passwords. This account is locked for ${mins} more minute${mins > 1 ? 's' : ''}.` });
   }
@@ -96,6 +98,7 @@ exports.login = async (req, res) => {
       msg = `${BAD_LOGIN} ${left} attempt${left > 1 ? 's' : ''} left before the account is locked.`;
     }
     await user.save();
+    recordSignIn(req, user, user.lockUntil && user.lockUntil > new Date() ? 'locked' : 'wrong-password');
     return res.status(401).json({ error: msg });
   }
 
@@ -106,6 +109,7 @@ exports.login = async (req, res) => {
   const examMode = portal === 'staff' && user.role === 'faculty' && !!user.examCell;
   if (allowed && !allowed.includes(user.role) && !examMode) {
     await logActivity('auth.wrong-portal', `${user.username} (${user.role}) tried the ${portal} sign-in page`, 'warning');
+    recordSignIn(req, user, 'wrong-page');
     await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
     return res.status(401).json({ error: BAD_LOGIN });
   }
@@ -117,7 +121,9 @@ exports.login = async (req, res) => {
   user.failedLogins = 0;
   user.lockUntil = null;
   user.lastLogin = new Date();
+  user.lastLoginIp = clientIp(req);
   await user.save();
+  recordSignIn(req, user, 'success', examMode ? 'admin' : user.role);
   forgetUser(user._id);
   const as = examMode ? 'admin' : undefined;
   await logActivity('auth.login', `${user.name || user.username} (${examMode ? 'faculty → Exam Cell' : user.role}) signed in`, 'success');

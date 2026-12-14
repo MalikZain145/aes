@@ -62,6 +62,7 @@ app.use('/api/grades', require('./routes/grades'));          // marks, assignmen
 app.use('/api/chat', require('./routes/chat'));              // messaging, groups, broadcasts
 app.use('/api/seating-rules', require('./routes/seatingRules')); // Exam Office keep-apart groups
 app.use('/api/staff', require('./routes/staff'));            // Exam Cell staff accounts (main controller)
+app.use('/api/sign-ins', require('./routes/signIns'));       // sign-in records with IPs (main controller)
 // Background tasks (long imports / admit cards) — the client polls here
 app.get('/api/jobs/:id', require('./middleware/auth'), require('./utils/jobs').jobStatus);
 // Offline exam scanner: encrypted day pack + queued attendance sync

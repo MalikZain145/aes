@@ -9,7 +9,7 @@
  * the Exam Cell with the same username and password.
  */
 import { useEffect, useState } from 'react';
-import { UserPlus, Loader2, Mail, ShieldCheck, Copy, Power, RefreshCw, CheckCircle2, Info, KeyRound, GraduationCap, Search, X } from 'lucide-react';
+import { UserPlus, Loader2, Mail, ShieldCheck, Copy, Power, RefreshCw, CheckCircle2, Info, KeyRound, GraduationCap, Search, X, RotateCcw } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { PageHeader, Modal, EmptyState } from '../components/ui';
@@ -150,6 +150,8 @@ export default function StaffAccounts() {
               )}
         </div>
         {data && <FacultyExamCell isMain={isMain} list={data.faculty || []} reload={load} />}
+
+        {isMain && <FacultyPasswordReset />}
 
         {!isMain && data && (
           <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>Only the main Controller account ({data.main}) can add or deactivate Exam Cell accounts.</div>
@@ -305,6 +307,63 @@ function FacultyExamCell({ isMain, list, reload }) {
             </table>
           </ScrollX>
         )}
+    </div>
+  );
+}
+
+// ── Faculty passwords back to the default ──────────────────────────────────────
+function FacultyPasswordReset() {
+  const toast = useToast();
+  const [info, setInfo] = useState(null);       // { total, changed, default }
+  const [checking, setChecking] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [word, setWord] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const check = async () => {
+    setChecking(true);
+    try { const r = await api.get('/staff/faculty-passwords'); setInfo(r.data); }
+    catch (err) { toast.error(errMsg(err, 'Could not check faculty passwords.')); }
+    finally { setChecking(false); }
+  };
+  const reset = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post('/staff/faculty-passwords/reset', { confirm: word });
+      toast.success(`${r.data.reset} faculty password${r.data.reset === 1 ? '' : 's'} reset to the default.`);
+      setOpen(false); setWord(''); check();
+    } catch (err) { toast.error(errMsg(err, 'Could not reset the passwords.')); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="card" style={{ padding: 18, display: 'grid', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}><RotateCcw size={17} style={{ color: 'var(--ink-600)' }} /> Faculty passwords</div>
+      <div style={{ fontSize: 13, color: 'var(--text-soft)' }}>
+        Put every faculty password that was changed back to the default password. Those faculty are signed out and must set their own password at the next sign-in.
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button className="btn btn-ghost" disabled={checking} onClick={check}>{checking ? <Loader2 size={15} className="spin" /> : <Search size={15} />} Check faculty passwords</button>
+        {info && (
+          <span style={{ fontSize: 13 }}>
+            <b>{info.changed}</b> of {info.total} faculty account{info.total === 1 ? '' : 's'} no longer use the default password.
+          </span>
+        )}
+        {info && info.changed > 0 && (
+          <button className="btn btn-primary" onClick={() => setOpen(true)}><RotateCcw size={15} /> Reset {info.changed} to default</button>
+        )}
+      </div>
+      <Modal open={open} onClose={() => { setOpen(false); setWord(''); }} title="Reset faculty passwords" width={460}>
+        <div style={{ display: 'grid', gap: 12, fontSize: 13.5 }}>
+          <div><b>{info?.changed}</b> faculty account{info?.changed === 1 ? '' : 's'} will get the default password <code>{info?.default}</code>, be signed out everywhere, and have to set a new password at the next sign-in. This includes faculty with Exam Cell access. It cannot be undone.</div>
+          <label><span style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Type RESET to confirm</span>
+            <input className="input" value={word} onChange={(e) => setWord(e.target.value)} placeholder="RESET" /></label>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button className="btn btn-ghost" onClick={() => { setOpen(false); setWord(''); }}>Cancel</button>
+            <button className="btn btn-primary" disabled={busy || word !== 'RESET'} onClick={reset}>{busy ? <Loader2 size={15} className="spin" /> : <RotateCcw size={15} />} Reset passwords</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

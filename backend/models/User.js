@@ -49,6 +49,7 @@ const userSchema = new mongoose.Schema(
     lockUntil: { type: Date, default: null },
     active: { type: Boolean, default: true },
     lastLogin: { type: Date },
+    lastLoginIp: { type: String, default: '' },
   },
   { timestamps: true }
 );
@@ -90,6 +91,7 @@ userSchema.methods.toPublic = function (as) {
     batch: this.batch,
     degree: this.degree,
     designation: examMode ? (this.examCellTitle || 'Exam Cell') : this.designation,
+    isMain: require('../utils/mainAccount').isMainAccount(this),
     mustChangePassword: this.mustChangePassword,
   };
 };

@@ -13,9 +13,14 @@
  * two doors — /login opens the Faculty Portal, /admin opens the Exam Cell.
  *   GET    /api/staff/faculty-search?q=    faculty accounts matching a name / email        (main only)
  *   PATCH  /api/staff/faculty/:id          { examCell, examCellTitle, notify }              (main only)
+ *
+ * Faculty passwords back to the default (faculty123) — for faculty who changed theirs:
+ *   GET    /api/staff/faculty-passwords        { total, changed }                            (main only)
+ *   POST   /api/staff/faculty-passwords/reset  { confirm: "RESET" }                           (main only)
  */
 const router = require('express').Router();
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const requireAuth = require('../middleware/auth');
 const { requireRole, forgetUser } = require('../middleware/auth');
 const User = require('../models/User');
@@ -146,6 +151,46 @@ router.post('/:id/welcome', mainOnly, wrap(async (req, res) => {
   const mail = await sendWelcome({ name: u.name, role: 'admin', designation: u.designation, username: u.username, email: u.email || u.username, tempPassword: pw, loginUrl: loginUrl(req) });
   await logActivity('staff.welcome', `Welcome email re-sent to ${u.email || u.username} (new temporary password)`, 'info');
   res.json({ ok: true, tempPassword: pw, email: { sent: !!mail.ok && !mail.devMode, devMode: !!mail.devMode, error: mail.error || null } });
+}));
+
+// ── Faculty passwords → default ────────────────────────────────────────────────
+const FACULTY_DEFAULT = 'faculty123';
+// faculty accounts whose password is NOT the default any more (bcrypt check, 8 at a time)
+async function facultyNotDefault() {
+  const list = await User.find({ role: 'faculty' }).select('passwordHash username name').lean();
+  const changed = [];
+  for (let i = 0; i < list.length; i += 8) {
+    const part = list.slice(i, i + 8);
+    const same = await Promise.all(part.map((u) => bcrypt.compare(FACULTY_DEFAULT, u.passwordHash || '').catch(() => false)));
+    part.forEach((u, k) => { if (!same[k]) changed.push(u); });
+  }
+  return { total: list.length, changed };
+}
+
+router.get('/faculty-passwords', mainOnly, wrap(async (req, res) => {
+  const { total, changed } = await facultyNotDefault();
+  res.json({ total, changed: changed.length, default: FACULTY_DEFAULT });
+}));
+
+router.post('/faculty-passwords/reset', mainOnly, wrap(async (req, res) => {
+  if (String(req.body?.confirm || '') !== 'RESET') return res.status(400).json({ error: 'Type RESET to confirm.' });
+  const { total, changed } = await facultyNotDefault();
+  let done = 0;
+  for (const c of changed) {
+    const u = await User.findById(c._id);
+    if (!u || u.role !== 'faculty') continue;
+    await u.setPassword(FACULTY_DEFAULT, { fast: true });
+    u.mustChangePassword = true;                        // they set their own again at the next sign-in
+    u.tokenVersion = (u.tokenVersion || 0) + 1;         // signed out everywhere
+    u.failedLogins = 0;
+    u.lockUntil = null;
+    await u.save();
+    forgetUser(u._id);
+    done += 1;
+  }
+  const by = (await me(req)).name || 'Controller of Examinations';
+  await logActivity('staff.faculty-passwords-reset', `${done} faculty password(s) reset to the default by ${by}`, 'warning');
+  res.json({ ok: true, total, reset: done, default: FACULTY_DEFAULT });
 }));
 
 // POST /api/staff/test-email { to } — check the email setup (main account only)

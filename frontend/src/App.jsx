@@ -10,6 +10,7 @@ import Login from './pages/Login';
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const GradingSettings = lazy(() => import('./pages/GradingSettings'));
 const StaffAccounts = lazy(() => import('./pages/StaffAccounts'));
+const SignInRecords = lazy(() => import('./pages/SignInRecords'));
 const Courses = lazy(() => import('./pages/Courses'));
 const Teachers = lazy(() => import('./pages/Teachers'));
 const RoomsLabs = lazy(() => import('./pages/RoomsLabs'));
@@ -123,6 +124,7 @@ export default function App() {
               <Route path="reports" element={<Guard roles={['admin']}><Reports /></Guard>} />
               <Route path="grading" element={<Guard roles={['admin']}><GradingSettings /></Guard>} />
               <Route path="staff" element={<Guard roles={['admin']}><StaffAccounts /></Guard>} />
+              <Route path="sign-ins" element={<Guard roles={['admin']}><SignInRecords /></Guard>} />
               <Route path="about" element={<About />} />
               {/* Admit cards — Finance GENERATES + EMAILS. Admin only views the
                   4 download buttons via a strip on its dashboard (no generate). */}
