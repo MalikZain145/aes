@@ -244,6 +244,7 @@ def run_admit(export_path, sched_paths, cfg, outdir):
         "out": str(outdir / f"{PFX}AdmitCards_{word}.pdf"),
         "out_seating": str(outdir / f"{PFX}AdmitCards_{word}_SeatingPlan.pdf"),
         "out_idsheets": str(outdir / f"{PFX}AdmitCards_{word}_IdentificationSheets.pdf"),
+        "out_idsheets_zip": str(outdir / f"{PFX}AdmitCards_{word}_IdentificationSheets_ByCourse.zip"),
         "out_invig": str(outdir / f"{PFX}AdmitCards_{word}_Invigilation.pdf"),
         "out_verify": str(outdir / f"{PFX}AdmitCards_{word}_verify.json"),
         "out_layout": str(outdir / f"{PFX}AdmitCards_{word}_layout.json"),
@@ -254,6 +255,7 @@ def run_admit(export_path, sched_paths, cfg, outdir):
         "include_labs": bool(a.get("include_labs")),
         "room_turnover_min": int(cfg.get("room_turnover_min", 30)),
         "invigilator_max_per_day": int(cfg.get("invigilator_max_per_day", 2)),
+        "keep_apart": a.get("keep_apart") or [],
     }
     log(f"seating: unified over {', '.join(acfg['datesheets_by_cohort'])} …")
     t0 = time.time()
@@ -428,7 +430,7 @@ def run(cfg):
     elif not cfg.get("skip_admit"):
         ad = run_admit(export_path, sched_paths, cfg, outdir)
         summary["admit"] = {k: ad.get(k) for k in (
-            "file", "seating_file", "idsheets_file", "invig_file", "verify_file", "layout_file", "admit_cards",
+            "file", "seating_file", "idsheets_file", "idsheets_zip_file", "invig_file", "verify_file", "layout_file", "admit_cards",
             "sessions", "venues", "unseated_count", "clash_count", "solo_benches", "turnover_relaxed", "seconds",
             "heading", "total_students", "students_no_paper")}
         layout = json.load(open(ad["layout_file"], encoding="utf-8")) if ad.get("layout_file") else {}

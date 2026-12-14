@@ -870,15 +870,24 @@ export default function DateSheets() {
           {/* ── Papers per student per day ── */}
           <div style={{ marginTop: 16, padding: 14, border: '1px solid var(--border)', borderRadius: 12, background: 'var(--surface-2,#f4f7f5)' }}>
             <label className="ds-label" style={{ marginBottom: 8 }}><Layers size={15} /> Papers per student per day</label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className={`ds-seg-btn sm ${!twoPerDay ? 'active' : ''}`} onClick={() => setTwoPerDay(false)}>1 paper / day (default)</button>
-              <button type="button" className={`ds-seg-btn sm ${twoPerDay ? 'active' : ''}`} onClick={() => setTwoPerDay(true)}>Allow 2 papers / day</button>
-            </div>
-            <p style={{ fontSize: 12, color: 'var(--text-faint)', margin: '8px 0 0' }}>
-              {twoPerDay
-                ? 'A student may sit up to 2 papers a day — one morning + one afternoon, with the middle slot left free as a gap.'
-                : 'Each student sits at most one paper per day (needs enough exam days).'}
-            </p>
+            {examType === 'finals' ? (
+              <p style={{ fontSize: 12.5, color: 'var(--text-soft)', margin: 0 }}>
+                <b>Finals: always 1 paper per student per day.</b> If the chosen days are not enough, the system adds exam days by itself.
+                A batch is also kept to one paper a day wherever possible. CS313, AI252, CS390, CS304 and MG404 (Entrepreneurship) are always in the 01:00 slot.
+              </p>
+            ) : (
+              <>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className={`ds-seg-btn sm ${!twoPerDay ? 'active' : ''}`} onClick={() => setTwoPerDay(false)}>1 paper / day (default)</button>
+                  <button type="button" className={`ds-seg-btn sm ${twoPerDay ? 'active' : ''}`} onClick={() => setTwoPerDay(true)}>Allow 2 papers / day</button>
+                </div>
+                <p style={{ fontSize: 12, color: 'var(--text-faint)', margin: '8px 0 0' }}>
+                  {twoPerDay
+                    ? 'A student may sit up to 2 papers a day — one morning + one afternoon, with the middle slot left free as a gap.'
+                    : 'Each student sits at most one paper per day (needs enough exam days).'}
+                </p>
+              </>
+            )}
           </div>
 
           {/* ── Instructions under the table (BS sheets only) ── */}
@@ -924,6 +933,16 @@ export default function DateSheets() {
                   <div><b>{result.total_courses}</b><span>courses</span></div>
                 </div>
                 <div className="ds-result-range">{result.start_date} → {result.end_date}</div>
+                {result.window_extended > 0 && (
+                  <div className="ds-room-note">
+                    <BookMarked size={14} /> The window was extended from {result.requested_days} to {result.total_days} days so that no student writes two finals on one day.
+                  </div>
+                )}
+                {(result.students_two_same_day > 0 || result.batch_two_same_day > 0) && (
+                  <div className="ds-room-note warn">
+                    <BookMarked size={14} /> {result.students_two_same_day || 0} student(s) with 2 papers on a day · {result.batch_two_same_day || 0} batch-day(s) with 2 papers.
+                  </div>
+                )}
                 {result.room_note && (
                   <div className={`ds-room-note ${result.venue_ok === false ? 'warn' : ''}`}>
                     <BookMarked size={14} /> {result.room_note}

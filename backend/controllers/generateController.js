@@ -424,7 +424,7 @@ async function runDatesheetJob(base, dataJson, deptKeys, labelOverride, avoidSch
   fs.writeFileSync(configPath, JSON.stringify(config));
   // Large combined datesheets (hundreds of courses, student clash-free) can run
   // well past the 5-min default — give plenty of headroom so they don't time out.
-  const { code, stdout, stderr } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 30 * 60 * 1000 });
+  const { code, stdout, stderr } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 60 * 60 * 1000 });
   let result = {};
   const lastLine = stdout.trim().split('\n').filter(Boolean).pop() || '{}';
   try { result = JSON.parse(lastLine); } catch { result = {}; }
@@ -1119,7 +1119,7 @@ exports.generateDatesheet = async (req, res) => {
     configPath = path.join(OUTPUT_DIR, `dsconfig_${stamp}.json`);
     fs.writeFileSync(configPath, JSON.stringify(config));
 
-    const { code, stdout } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 30 * 60 * 1000 });
+    const { code, stdout } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 60 * 60 * 1000 });
 
     // datesheet.py prints a JSON result line
     let result = {};
@@ -1430,11 +1430,13 @@ exports.generateAdmitCards = async (req, res) => {
     const pdfName = `AdmitCards_${label}_${stamp}.pdf`;
     const seatName = `AdmitCards_${label}_${stamp}_SeatingPlan.pdf`;
     const idsheetName = `AdmitCards_${label}_${stamp}_IdentificationSheets.pdf`;
+    const idzipName = `AdmitCards_${label}_${stamp}_IdentificationSheets_ByCourse.zip`;
     const invigName = `AdmitCards_${label}_${stamp}_Invigilation.pdf`;
     const verifyName = `AdmitCards_${label}_${stamp}_verify.json`;
     const pdfPath = path.join(OUTPUT_DIR, pdfName);
     const seatPath = path.join(OUTPUT_DIR, seatName);
     const idsheetPath = path.join(OUTPUT_DIR, idsheetName);
+    const idzipPath = path.join(OUTPUT_DIR, idzipName);
     const invigPath = path.join(OUTPUT_DIR, invigName);
     const verifyPath = path.join(OUTPUT_DIR, verifyName);
 
@@ -1449,6 +1451,7 @@ exports.generateAdmitCards = async (req, res) => {
       out: pdfPath,
       out_seating: seatPath,
       out_idsheets: idsheetPath,
+      out_idsheets_zip: idzipPath,   // one ID-sheet PDF per course, zipped in a folder
       out_invig: invigPath,
       out_verify: verifyPath,
       base_url: baseUrl,
@@ -1465,6 +1468,8 @@ exports.generateAdmitCards = async (req, res) => {
       // so B.Tech gets its own separate seating plan / admit cards.
       output_cohort: outputCohort || undefined,   // which cohort's cards to ISSUE
       exclude_batches: removedBatches,   // batches removed on the datesheets → no admit card
+      // Exam Office "keep apart" groups — never seated in the same room of a sitting
+      keep_apart: await require('../routes/seatingRules').keepApartGroups().catch(() => []),
     };
     // Map each cohort → its own frozen schedule so a student's paper time comes from
     // THEIR program's datesheet, while the SEATING considers all cohorts together.
@@ -1659,6 +1664,9 @@ exports.generateAdmitCards = async (req, res) => {
     if (fs.existsSync(idsheetPath)) {
       files.push({ label: 'Identification Sheets PDF', filename: idsheetName, format: 'pdf', sizeBytes: fileSize(idsheetPath) });
     }
+    if (fs.existsSync(idzipPath)) {
+      files.push({ label: 'Identification Sheets by Course (ZIP)', filename: idzipName, format: 'zip', sizeBytes: fileSize(idzipPath) });
+    }
     if (fs.existsSync(invigPath)) {
       files.push({ label: 'Invigilation Roster PDF', filename: invigName, format: 'pdf', sizeBytes: fileSize(invigPath) });
     }
@@ -1687,6 +1695,7 @@ exports.generateAdmitCards = async (req, res) => {
         ...(Object.keys(examHalls).length ? { examHalls } : {}),
         invigilatorsBySession: result.invigilators_by_session || {},   // for cross-cohort invig de-clash
         invigilatorDayLoad: result.invigilator_day_load || {},         // for cross-cohort ≤2/day cap
+        keepApart: result.keep_apart || null,
         clashCount: result.clash_count || 0,
         clashes: Array.isArray(result.clashes) ? result.clashes.slice(0, 500) : [],
         heading: result.heading, campusLine: result.campus_line,
@@ -2164,6 +2173,7 @@ function friendlyName(record, file) {
     const main = [allProgs ? 'All Programs' : level, 'Admit Cards'].filter(Boolean).join(' ');
     base = [main, examLabel, term].filter(Boolean).join(' - ');
     if (/seating/i.test(label)) base += ' - Seating Plan';
+    else if (/identif/i.test(label) && /course/i.test(label)) base += ' - Identification Sheets by Course';
     else if (/identif/i.test(label)) base += ' - Identification Sheets';
     else if (/invigil/i.test(label)) base += ' - Invigilation Roster';
   } else if (record.kind === 'clash_report') {

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Search, Plus, Pencil, Trash2, BookOpen, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Search, Plus, Pencil, Trash2, BookOpen, ChevronLeft, ChevronRight, RefreshCw, Lock } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import useDebounce from '../api/useDebounce';
@@ -12,7 +12,7 @@ import ScrollX from '../components/ScrollX';
 
 const EMPTY_FORM = {
   code: '', name: '', component: 'Lecture', section: '',
-  programBatch: '', teacher: '', enrolled: 0, creditHours: 3,
+  programBatch: '', teacher: '', teacherLocked: true, enrolled: 0, creditHours: 3,
 };
 
 export default function Courses() {
@@ -95,7 +95,7 @@ export default function Courses() {
     setEditing(c);
     setForm({
       code: c.code, name: c.name, component: c.component, section: c.section || '',
-      programBatch: c.programBatch || '', teacher: c.teacher || '',
+      programBatch: c.programBatch || '', teacher: c.teacher || '', teacherLocked: !!c.teacherLocked,
       enrolled: c.enrolled || 0, creditHours: c.creditHours ?? 3,
     });
     setModalOpen(true);
@@ -211,7 +211,10 @@ export default function Courses() {
                       <td><span className={`comp-tag comp-${c.component.toLowerCase()}`}>{c.component}</span></td>
                       <td>{c.section || '—'}</td>
                       <td className="muted">{c.program}</td>
-                      <td className={c.teacher === 'TBA' ? 'faint' : ''}>{c.teacher}</td>
+                      <td className={c.teacher === 'TBA' ? 'faint' : ''}>
+                        {c.teacher}
+                        {c.teacherLocked && <Lock size={12} style={{ marginLeft: 5, verticalAlign: '-1px', color: 'var(--muted)' }} title="Set by hand — imports never change it" />}
+                      </td>
                       <td style={{ textAlign: 'center' }}>{c.enrolled}</td>
                       <td style={{ textAlign: 'center' }}>{c.creditHours}</td>
                       <td>
@@ -265,7 +268,11 @@ export default function Courses() {
             </div>
             <div className="field field-full">
               <label>Teacher <span className="faint">(leave blank for TBA)</span></label>
-              <input className="input" placeholder="Mr. Muhammad Salman" value={form.teacher} onChange={(e) => setF('teacher', e.target.value)} />
+              <input className="input" placeholder="Mr. Muhammad Salman" value={form.teacher} onChange={(e) => { setF('teacher', e.target.value); setF('teacherLocked', !!e.target.value.trim()); }} />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12.5, cursor: 'pointer' }}>
+                <input type="checkbox" checked={!!form.teacherLocked} disabled={!form.teacher.trim()} onChange={(e) => setF('teacherLocked', e.target.checked)} />
+                <Lock size={12} /> Lock this teacher — file imports never change it
+              </label>
             </div>
             <div className="field">
               <label>Enrolled students</label>

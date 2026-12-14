@@ -9,7 +9,8 @@ const api = axios.create({
 // lost work on a weak connection): the server answers 202 { jobId } at once and
 // this client polls /jobs/:id until the task is done, then hands the caller the
 // task's own reply exactly as before — so pages need no changes.
-const JOB_URLS = [/^\/?dataset\/upload$/, /^\/?generate\/admit-cards$/, /^\/?generate\/datesheet-import$/];
+const JOB_URLS = [/^\/?dataset\/upload$/, /^\/?generate\/admit-cards$/, /^\/?generate\/datesheet-import$/,
+  /^\/?generate\/datesheet$/, /^\/?generate\/datesheet-from-file$/];
 const isJobUrl = (cfg) => String(cfg.method || 'get').toLowerCase() === 'post'
   && JOB_URLS.some((re) => re.test(String(cfg.url || '').split('?')[0]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

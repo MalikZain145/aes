@@ -1,33 +1,34 @@
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, lazy } from 'react';
 import { useAuth } from './context/AuthContext';
 import PasswordChange from './components/PasswordChange';
 
 import BootScreen from './components/BootScreen';
 import AppLayout from './components/AppLayout';
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Courses from './pages/Courses';
-import Teachers from './pages/Teachers';
-import RoomsLabs from './pages/RoomsLabs';
-import DataImport from './pages/DataImport';
-import ExamPipeline from './pages/ExamPipeline';
-import DateSheets from './pages/DateSheets';
-import ClassTimetable from './pages/ClassTimetable';
-import Attendance from './pages/Attendance';
-import PreviousSemesters from './pages/PreviousSemesters';
-import AdmitCards from './pages/AdmitCards';
-import Reports from './pages/Reports';
-import TimetableViews from './pages/TimetableViews';
-import RegistrationForms from './pages/RegistrationForms';
-import StudentCourses from './pages/StudentCourses';
-import People from './pages/People';
-import StudentPortal from './pages/StudentPortal';
-import FacultyPortal from './pages/FacultyPortal';
-import Constraints from './pages/Constraints';
-import About from './pages/About';
-import StudentAffairs from './pages/StudentAffairs';
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const GradingSettings = lazy(() => import('./pages/GradingSettings'));
+const StaffAccounts = lazy(() => import('./pages/StaffAccounts'));
+const Courses = lazy(() => import('./pages/Courses'));
+const Teachers = lazy(() => import('./pages/Teachers'));
+const RoomsLabs = lazy(() => import('./pages/RoomsLabs'));
+const DataImport = lazy(() => import('./pages/DataImport'));
+const ExamPipeline = lazy(() => import('./pages/ExamPipeline'));
+const DateSheets = lazy(() => import('./pages/DateSheets'));
+const ClassTimetable = lazy(() => import('./pages/ClassTimetable'));
+const Attendance = lazy(() => import('./pages/Attendance'));
+const PreviousSemesters = lazy(() => import('./pages/PreviousSemesters'));
+const AdmitCards = lazy(() => import('./pages/AdmitCards'));
+const Reports = lazy(() => import('./pages/Reports'));
+const TimetableViews = lazy(() => import('./pages/TimetableViews'));
+const RegistrationForms = lazy(() => import('./pages/RegistrationForms'));
+const StudentCourses = lazy(() => import('./pages/StudentCourses'));
+const People = lazy(() => import('./pages/People'));
+const StudentPortal = lazy(() => import('./pages/StudentPortal'));
+const FacultyPortal = lazy(() => import('./pages/FacultyPortal'));
+const About = lazy(() => import('./pages/About'));
+const StudentAffairs = lazy(() => import('./pages/StudentAffairs'));
 
 // Sign-in page for the door this browser last used: /admin (Exam Cell, Finance)
 // or /login (students, faculty).
@@ -84,8 +85,9 @@ export default function App() {
       <AnimatePresence>{!booting && admin && forcePw && <PasswordChange key="pwc" forced onClose={() => { setForcePw(false); window.location.reload(); }} />}</AnimatePresence>
       <AnimatePresence>{booting && <BootScreen key="boot" />}</AnimatePresence>
       {!booting && (
-        <AnimatePresence mode="wait">
-          <Routes location={location} key={location.pathname}>
+        // No exit-wait here: when the session ends the app shell unmounts at once and the
+        // sign-in page shows immediately (waiting for the shell's exit left a blank screen).
+          <Routes location={location} key={['/login', '/admin'].includes(location.pathname) ? location.pathname : 'app'}>
             <Route
               path="/login"
               element={admin ? <Navigate to="/" replace /> : <Login key="campus" portal="campus" />}
@@ -119,7 +121,8 @@ export default function App() {
               <Route path="student-courses" element={<Guard roles={['admin']}><StudentCourses /></Guard>} />
               <Route path="people" element={<Guard roles={['admin']}><People /></Guard>} />
               <Route path="reports" element={<Guard roles={['admin']}><Reports /></Guard>} />
-              <Route path="constraints" element={<Guard roles={['admin']}><Constraints /></Guard>} />
+              <Route path="grading" element={<Guard roles={['admin']}><GradingSettings /></Guard>} />
+              <Route path="staff" element={<Guard roles={['admin']}><StaffAccounts /></Guard>} />
               <Route path="about" element={<About />} />
               {/* Admit cards — Finance GENERATES + EMAILS. Admin only views the
                   4 download buttons via a strip on its dashboard (no generate). */}
@@ -132,7 +135,6 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </AnimatePresence>
       )}
     </>
   );

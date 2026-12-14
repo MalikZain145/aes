@@ -3,7 +3,7 @@ import {
   GraduationCap, CalendarRange, Contact, ClipboardList, Plus, Trash2, Send,
   Loader2, Download, CheckCircle2, Clock, RefreshCw, Inbox, AlertCircle, Pencil,
   PlusCircle, MinusCircle, ArrowRight, ArrowLeft, FileText, Circle, Eye,
-  UserCheck, Radio,
+  UserCheck, Radio, Award, BookOpenCheck,
 } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { useToast } from '../context/ToastContext';
@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { PageHeader, EmptyState } from '../components/ui';
 import FancySelect from '../components/FancySelect';
 import ScrollX from '../components/ScrollX';
+import { MyResultsTab, AssignmentsTab } from './grades/StudentResults';
 
 const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -30,14 +31,16 @@ export default function StudentPortal() {
       <PageHeader
         eyebrow="Student Portal"
         title={`Welcome${admin?.name ? `, ${admin.name}` : ''}`}
-        subtitle="Register your courses, view your personal class timetable, and download your admit card — all in one place."
+        subtitle="Register your courses, see your timetable, attendance, marks and GPA, submit assignments, and download your admit card."
       />
 
-      <div className="seg" style={{ display: 'inline-flex', gap: 4, background: 'var(--surface-2, #eef2f0)', padding: 4, borderRadius: 12, marginBottom: 18 }}>
+      <div className="seg" style={{ display: 'inline-flex', gap: 4, background: 'var(--surface-2, #eef2f0)', padding: 4, borderRadius: 12, marginBottom: 18, flexWrap: 'wrap' }}>
         {[
           { k: 'register', label: 'Course Registration', icon: ClipboardList },
           { k: 'timetable', label: 'My Timetable', icon: CalendarRange },
           { k: 'attendance', label: 'My Attendance', icon: UserCheck },
+          { k: 'results', label: 'My Results', icon: Award },
+          { k: 'assignments', label: 'Assignments', icon: BookOpenCheck },
           { k: 'admit', label: 'Admit Card', icon: Contact },
         ].map(({ k, label, icon: Icon }) => (
           <button key={k} onClick={() => setTab(k)}
@@ -51,6 +54,8 @@ export default function StudentPortal() {
       {tab === 'register' && <RegistrationTab toast={toast} />}
       {tab === 'timetable' && <TimetableTab toast={toast} />}
       {tab === 'attendance' && <MyAttendanceTab toast={toast} />}
+      {tab === 'results' && <MyResultsTab toast={toast} />}
+      {tab === 'assignments' && <AssignmentsTab toast={toast} />}
       {tab === 'admit' && <AdmitTab toast={toast} />}
     </div>
   );

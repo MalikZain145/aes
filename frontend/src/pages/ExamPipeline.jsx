@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/ui';
 import './examPipeline.css';
 import ScrollX from '../components/ScrollX';
+import { RoomPicker } from './AdmitCards';
 
 /**
  * One-click Exam Engine: upload the exam-office reports (any shape — student-wise,
@@ -32,6 +33,10 @@ export default function ExamPipeline() {
   const [cohortDays, setCohortDays] = useState({ bs: '', btech: '', pg: '' });
   const [cohorts, setCohorts] = useState({ bs: true, btech: true, pg: true });
   const [job, setJob] = useState(null);
+  const [rooms, setRooms] = useState([]);
+  const [roomMode, setRoomMode] = useState('all');
+  const [roomPicked, setRoomPicked] = useState([]);
+  useEffect(() => { api.get('/rooms-labs/rooms').then((r) => setRooms(r.data.items || [])).catch(() => setRooms([])); }, []);
   const [starting, setStarting] = useState(false);
   const timer = useRef(null);
 
@@ -62,6 +67,7 @@ export default function ExamPipeline() {
 
   const start = async () => {
     if (!form.startDate) { toast.error('Pick the first exam date.'); return; }
+    if (roomMode === 'selective' && !roomPicked.length) { toast.error('Tick at least one exam room, or choose "Use all rooms".'); return; }
     setStarting(true);
     try {
       const fd = new FormData();
@@ -71,6 +77,7 @@ export default function ExamPipeline() {
       Object.entries(cohortDays).forEach(([k, v]) => { if (Number(v) > 0) cs[k] = { num_days: Number(v) }; });
       fd.append('cohortSettings', JSON.stringify(cs));
       fd.append('cohorts', JSON.stringify(Object.keys(cohorts).filter((k) => cohorts[k])));
+      fd.append('examRooms', JSON.stringify(roomMode === 'selective' ? roomPicked : []));
       const { data } = await api.post('/exam-pipeline/run', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       setJob({ id: data.jobId, status: 'running', stage: 'queued', log: [] });
       poll(data.jobId);
@@ -122,7 +129,9 @@ export default function ExamPipeline() {
             <label>Exam<select value={form.examType} onChange={set('examType')}><option value="finals">Final-Term</option><option value="mids">Mid-Term</option></select></label>
             <label>First exam date<input type="date" value={form.startDate} onChange={set('startDate')} /></label>
             <label>Exam days<input type="number" min="1" max="30" value={form.numDays} onChange={set('numDays')} /></label>
-            <label>Papers per student per day<select value={form.maxPapersPerDay} onChange={set('maxPapersPerDay')}><option value="1">1 (2 only if unavoidable)</option><option value="2">up to 2</option></select></label>
+            <label>Papers per student per day{form.examType === 'finals'
+              ? <select value="1" disabled><option value="1">Finals: always 1 (days are added if needed)</option></select>
+              : <select value={form.maxPapersPerDay} onChange={set('maxPapersPerDay')}><option value="1">1 (2 only if unavoidable)</option><option value="2">up to 2</option></select>}</label>
             <label>Room turnover gap (min)<input type="number" min="0" max="120" value={form.roomTurnoverMin} onChange={set('roomTurnoverMin')} /></label>
             <label>Shared gen-ed papers<select value={form.sharedPaperPolicy} onChange={set('sharedPaperPolicy')}>
               <option value="independent">Each program its own paper/time</option>
@@ -138,6 +147,8 @@ export default function ExamPipeline() {
               </div>
             ))}
           </div>
+          <RoomPicker rooms={rooms} mode={roomMode} setMode={setRoomMode} picked={roomPicked} setPicked={setRoomPicked}
+            note="Tick the rooms for this exam (more is fine — each sitting is seated in the fewest rooms that hold it). Seats per sitting are checked after the datesheet is built; a short sitting fails the audit and nothing is published." />
           <label className="ep-inline"><input type="checkbox" checked={form.timetable} onChange={set('timetable')} /> Also build the weekly class timetable (needs class-wise + student-wise reports)</label>
           <button type="button" className="btn btn-primary ep-run" disabled={starting || running} onClick={start}>
             {running || starting ? <Loader2 size={16} className="spin" /> : <Play size={16} />} {running ? 'Running…' : 'Run exam engine'}

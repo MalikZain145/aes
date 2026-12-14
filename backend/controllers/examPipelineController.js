@@ -168,7 +168,9 @@ async function recordOutputs(result, examType, baseUrl, jobId) {
   const a = result.admit;
   if (a && a.file && fs.existsSync(a.file)) {
     const files = [fileEntry('Admit Cards PDF', a.file), fileEntry('Seating Plan PDF', a.seating_file),
-      fileEntry('Identification Sheets PDF', a.idsheets_file), fileEntry('Invigilation Roster PDF', a.invig_file)].filter(Boolean);
+      fileEntry('Identification Sheets PDF', a.idsheets_file),
+      fileEntry('Identification Sheets by Course (ZIP)', a.idsheets_zip_file),
+      fileEntry('Invigilation Roster PDF', a.invig_file)].filter(Boolean);
     const rec = await GeneratedFile.create({
       kind: 'admit_cards', examType,
       title: `Admit Cards — All Programs · ${a.heading || ''}`.trim(),
@@ -251,6 +253,18 @@ async function runJob(job, opts) {
     job.stage = 'export';
     const ex = await exportDatabaseToJson();
     exportPath = ex.exportPath;
+    // Exam rooms ticked on the Exam Engine page → seat ONLY in those (by name)
+    const examRooms = parseJSON(body.examRooms, []).map((x) => String(x).trim()).filter(Boolean);
+    if (examRooms.length) {
+      const want = new Set(examRooms.map((x) => x.toLowerCase()));
+      const raw = JSON.parse(fs.readFileSync(exportPath, 'utf-8'));
+      let hit = 0;
+      for (const r of (raw.rooms || [])) { r.examVenue = want.has(String(r.name || '').trim().toLowerCase()); if (r.examVenue) hit++; }
+      for (const l of (raw.labs || [])) { l.examVenue = want.has(String(l.name || '').trim().toLowerCase()); if (l.examVenue) hit++; }
+      if (!hit) throw new Error('None of the chosen exam rooms exists under Rooms & Labs.');
+      fs.writeFileSync(exportPath, JSON.stringify(raw));
+      push(`Exam rooms: ${hit} selected room(s) — each sitting is seated in the fewest of them that hold it`);
+    }
     let noExam = [];
     try { noExam = await Course.distinct('code', { noExam: true, active: { $ne: false } }); } catch { /* ignore */ }
 
@@ -282,6 +296,7 @@ async function runJob(job, opts) {
       data_json: exportPath,
       merge_with_db: bool(body.mergeWithDb, false),
       admit: { base_url: baseUrl, verify_secret: admitCrypto.SECRET, fee_default: 'Unpaid',
+        keep_apart: await require('../routes/seatingRules').keepApartGroups().catch(() => []),
         campus_line: body.campusLine || 'Abasyn University Islamabad Campus' },
       timetable: { enabled: bool(body.timetable, false) },
     };

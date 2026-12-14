@@ -6,9 +6,9 @@
  */
 import {
   LayoutDashboard, BookOpen, Users, DoorOpen, Upload, CalendarRange, CalendarClock,
-  Contact, ShieldCheck, FileBarChart2, Info, GraduationCap, Building2, Layers,
-  CalendarDays, FileSpreadsheet, ShieldAlert, FileText, Download, BarChart3,
-  Clock, UserCheck, ClipboardList, Sparkles, LayoutGrid,
+  Contact, FileBarChart2, Info, GraduationCap, Building2, Layers,
+  CalendarDays, FileSpreadsheet, Download, BarChart3,
+  UserCheck, ClipboardList, Sparkles, Award, ShieldCheck,
 } from 'lucide-react';
 
 /* ── Sidebar (grouped, real routes only) ── */
@@ -16,6 +16,7 @@ import {
 export const SIDEBAR = [
   { section: 'Main' },
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/staff', label: 'Exam Cell Accounts', icon: ShieldCheck },
 
   { section: 'Academics' },
   { to: '/courses', label: 'Courses', icon: BookOpen },
@@ -28,12 +29,12 @@ export const SIDEBAR = [
   { to: '/exam-engine', label: 'Exam Engine (1-click)', icon: Sparkles },
   { to: '/datesheets', label: 'Date Sheets', icon: CalendarClock },
   { to: '/attendance', label: 'Exam Attendance', icon: UserCheck },
-  { to: '/constraints', label: 'Constraints', icon: ShieldCheck },
 
   { section: 'Registrations' },
   { to: '/people', label: 'People & Assignments', icon: UserCheck },
   { to: '/student-courses', label: 'Student Courses', icon: GraduationCap },
   { to: '/registrations', label: 'New Registration Forms', icon: ClipboardList },
+  { to: '/grading', label: 'Grading & CGPA', icon: Award },
 
   { section: 'Insights' },
   { to: '/views', label: 'Timetable Views', icon: BarChart3 },
@@ -51,7 +52,7 @@ export const SIDEBAR_BY_ROLE = {
   ],
   faculty: [
     { section: 'Faculty' },
-    { to: '/faculty', label: 'Registration Forms', icon: FileBarChart2 },
+    { to: '/faculty', label: 'My Portal', icon: FileBarChart2 },
     { to: '/about', label: 'About', icon: Info },
   ],
   student: [
@@ -73,7 +74,7 @@ export const ROLE_LABEL = {
 /* ── Top-bar mega menus ── */
 export const MENUS = {
   Academics: {
-    width: 560,
+    width: 640,
     columns: [
       {
         title: 'Master Data', sub: 'Live',
@@ -87,22 +88,20 @@ export const MENUS = {
         title: 'Setup',
         items: [
           { icon: Upload, label: 'Import Data', desc: 'Registration / offering files', to: '/import' },
-          { icon: GraduationCap, label: 'Programs & Batches', desc: 'From imported registrations', to: '/courses' },
-          { icon: ShieldCheck, label: 'Constraints', desc: 'Scheduling rules', to: '/constraints' },
+          { icon: GraduationCap, label: 'Student Courses', desc: 'Each student\'s registered courses', to: '/student-courses' },
         ],
       },
     ],
   },
 
   Scheduling: {
-    width: 560,
+    width: 640,
     columns: [
       {
         title: 'Timetable',
         items: [
           { icon: CalendarRange, label: 'Generate Timetable', desc: 'Clash-free BS & MS class schedule', to: '/class-timetable' },
-          { icon: Building2, label: 'Room Allocation', desc: 'Room-wise schedule', to: '/rooms-labs' },
-          { icon: ShieldAlert, label: 'Clash Report', desc: 'Scheduling conflicts', to: '/reports?filter=clash_report' },
+          { icon: Building2, label: 'Room Allocation', desc: 'Room-wise schedule', to: '/views?view=room' },
         ],
       },
       {
@@ -110,7 +109,7 @@ export const MENUS = {
         items: [
           { icon: CalendarClock, label: 'Mid-Term Date Sheet', desc: 'Fall / Spring / Summer', to: '/datesheets?type=mids' },
           { icon: FileSpreadsheet, label: 'Final-Term Date Sheet', desc: 'Fall / Spring / Summer', to: '/datesheets?type=finals' },
-          { icon: CalendarDays, label: 'Academic Calendar', desc: 'All generated sheets', to: '/datesheets' },
+          { icon: CalendarDays, label: 'All Date Sheets', desc: 'Every generated sheet', to: '/datesheets' },
         ],
       },
     ],
@@ -123,46 +122,25 @@ export const MENUS = {
 
 /* ── Downloads — the flagship four-column mega menu ── */
 export const DOWNLOADS = {
-  width: 680,
+  width: 640,
   columns: [
     {
-      title: 'Academic',
+      title: 'Lists & Timetables',
       items: [
-        { icon: BookOpen, label: 'Course List', desc: 'All courses — view & download', to: '/views?view=master' },
-        { icon: Layers, label: 'Program List', desc: 'All programs — view & download', to: '/views?view=master' },
-        { icon: Building2, label: 'Department List', desc: 'All departments — view & download', to: '/views?view=master' },
-        { icon: Users, label: 'Faculty List', desc: 'All faculty — view & download', to: '/views?view=master' },
-        { icon: DoorOpen, label: 'Room List', desc: 'All rooms & labs — view & download', to: '/views?view=master' },
-      ],
-    },
-    {
-      title: 'Schedule',
-      items: [
-        { icon: CalendarRange, label: 'Full Timetable', desc: 'Every session — Excel / PDF', to: '/views?view=day' },
+        { icon: BookOpen, label: 'Master Lists', desc: 'Courses, programs, departments, faculty, rooms', to: '/views?view=master' },
+        { icon: CalendarRange, label: 'Full Timetable', desc: 'Every session, day by day — Excel / PDF', to: '/views?view=day' },
         { icon: Building2, label: 'Department Timetable', desc: 'Arranged by program', to: '/views?view=program' },
-        { icon: Users, label: 'Faculty Timetable', desc: 'Arranged by teacher', to: '/views?view=faculty' },
+        { icon: Users, label: 'Faculty Timetable', desc: 'By teacher, with workload', to: '/views?view=faculty' },
         { icon: DoorOpen, label: 'Room Timetable', desc: 'Arranged by room / lab', to: '/views?view=room' },
-        { icon: CalendarDays, label: 'Academic Calendar', desc: 'Full academic calendar', to: '/datesheets' },
       ],
     },
     {
-      title: 'Reports',
+      title: 'Reports & Files',
       items: [
-        { icon: FileText, label: 'Daily Schedule Report', desc: 'Filter by day — Excel / PDF', to: '/views?view=day' },
         { icon: BarChart3, label: 'Room Utilization', desc: 'Sessions per room per slot', to: '/views?view=utilization' },
-        { icon: Clock, label: 'Faculty Workload', desc: 'Sessions per faculty', to: '/views?view=faculty' },
-        { icon: ShieldAlert, label: 'Clash Report', desc: 'All scheduling conflicts', to: '/reports?filter=clash_report' },
+        { icon: CalendarDays, label: 'Date Sheets', desc: 'Mid & final term sheets', to: '/datesheets' },
         { icon: Download, label: 'All Generated Files', desc: 'Every export in one place', to: '/reports' },
       ],
     },
   ],
-  footer: {
-    icon: Sparkles,
-    title: 'Need something custom?',
-    desc: 'Generate advanced reports with custom filters.',
-    action: {
-      label: 'Custom Report Builder',
-      onClick: () => window.dispatchEvent(new CustomEvent('abasyn:report-builder')),
-    },
-  },
 };

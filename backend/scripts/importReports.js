@@ -25,6 +25,7 @@
  * Rooms, labs, users, timetables, datesheets and admit cards are not touched.
  */
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
+const { mergeTeacher, isRealTeacher, note } = require('../utils/courseMerge');
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
@@ -72,7 +73,9 @@ function planImport(sw, cw, current, { keepMissing = false } = {}) {
   const creditOf = new Map();
   for (const c of sw.courses || []) if (c.code && c.creditHours != null && !creditOf.has(up(c.code))) creditOf.set(up(c.code), Number(c.creditHours));
   const plan = { studentUpserts: [], studentsNew: 0, studentsChanged: 0, studentsSame: 0, studentsRemoved: [],
-    courseUpserts: [], coursesNew: 0, coursesUpdated: 0, coursesDeactivated: [], keptNoExam: [], teachersNew: [] };
+    courseUpserts: [], coursesNew: 0, coursesUpdated: 0, coursesDeactivated: [], keptNoExam: [], teachersNew: [],
+    // teacher merge (utils/courseMerge): filled blanks, kept, hand-locked
+    teacherFilled: [], teacherKept: [], teacherLocked: [] };
 
   // ── students ──
   const curStu = new Map(current.students.map((r) => [String(r.studentId), r]));
@@ -110,6 +113,16 @@ function planImport(sw, cw, current, { keepMissing = false } = {}) {
       ...(classList ? { programBatch: c.programBatch || '', programBatches: c.programBatches || [], erpEnrolled: Number(c.enrolled) || 0,
         ...(c.program ? { program: c.program } : {}), ...(c.department ? { department: c.department } : {}), level: c.level === 'PG' ? 'PG' : 'UG' } : {}),
     };
+    // TEACHER: a file fills a course that has none; it never replaces a teacher the
+    // course already has, and never one set by hand (locked)
+    const cur = curByFull.get(c.fullCode);
+    if (cur) {
+      const m = mergeTeacher(cur, c.teacher);
+      set.teacher = m.teacher;
+      if (m.action === 'fill') { set.teacherSource = 'import'; note(plan.teacherFilled, { fullCode: c.fullCode, code: up(c.code), section: c.section || '', teacher: m.teacher }); }
+      else if (m.action === 'kept') note(plan.teacherKept, { fullCode: c.fullCode, code: up(c.code), section: c.section || '', teacher: m.teacher, file: String(c.teacher || '') });
+      else if (m.action === 'locked') note(plan.teacherLocked, { fullCode: c.fullCode, code: up(c.code), section: c.section || '', teacher: m.teacher, file: String(c.teacher || '') });
+    } else if (isRealTeacher(c.teacher)) set.teacherSource = 'import';
     if (curByFull.has(c.fullCode)) plan.coursesUpdated++; else plan.coursesNew++;
     plan.courseUpserts.push({ fullCode: c.fullCode, set, insertOnly: { department: c.department || '', level: c.level === 'PG' ? 'PG' : 'UG', program: c.program || '', programBatch: c.programBatch || '' } });
   }
@@ -153,6 +166,7 @@ function printPlan(plan, files) {
   if (plan.keptNoExam.length) console.log(`  no-exam flag kept from the DB (${plan.keptNoExam.length}): ${plan.keptNoExam.join(', ').slice(0, 800)}`);
   if (plan.regCodesWithoutCourse.length) console.log(`  ⚠ registered but missing in class-wise report: ${plan.regCodesWithoutCourse.join(', ')}`);
   console.log(`Teachers\n  new ${plan.teachersNew.length}`);
+  console.log(`  course teacher filled (was empty/TBA) ${plan.teacherFilled.length} · kept (course already had one) ${plan.teacherKept.length} · locked by hand ${plan.teacherLocked.length}`);
 }
 
 /**
@@ -171,7 +185,7 @@ async function applyReports(files, { keepMissing = false, dry = false, log = con
 
   const current = {
     students: await StudentRegistration.find({}).lean(),
-    courses: await Course.find({}).select('fullCode code noExam active component').lean(),
+    courses: await Course.find({}).select('fullCode code noExam active component teacher teacherLocked').lean(),
     teachers: (await Teacher.find({}).select('name').lean()).map((t) => t.name),
   };
   const plan = planImport(sw, cw, current, { keepMissing });

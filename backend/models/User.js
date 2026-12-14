@@ -26,6 +26,8 @@ const userSchema = new mongoose.Schema(
     // Student / faculty context
     regNo: { type: String, default: '', trim: true, index: true },
     department: { type: String, default: '' },
+    // Exam Cell staff: designation shown in the app and in emails (e.g. Deputy Controller Examination)
+    designation: { type: String, default: '', trim: true },
     batch: { type: String, default: '' },
     degree: { type: String, default: '' },
 
@@ -77,6 +79,7 @@ userSchema.methods.toPublic = function () {
     department: this.department,
     batch: this.batch,
     degree: this.degree,
+    designation: this.designation,
     mustChangePassword: this.mustChangePassword,
   };
 };

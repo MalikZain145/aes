@@ -1,3 +1,4 @@
+const { isRealTeacher } = require('../utils/courseMerge');
 const Course = require('../models/Course');
 const { logActivity } = require('../utils/logger');
 const { pbToProgram, resolveProgram, resolveDepartment, levelOf } = require('../utils/programMap');
@@ -105,6 +106,9 @@ exports.create = async (req, res) => {
     department: body.department || resolveDepartment(body.code, body.name, program),
     academicTerm: body.academicTerm || 'Spring 2026',
     teacher: body.teacher || 'TBA',
+    // a teacher typed by hand is locked: imports fill blanks only, never change it
+    teacherLocked: body.teacherLocked !== undefined ? !!body.teacherLocked : isRealTeacher(body.teacher),
+    teacherSource: isRealTeacher(body.teacher) ? 'manual' : '',
     enrolled: Number(body.enrolled) || 0,
     creditHours: Number(body.creditHours) || 3,
   });
@@ -132,6 +136,16 @@ exports.update = async (req, res) => {
   // to the right department automatically (was falling into "Graduate Program").
   if (body.department === undefined) body.department = resolveDepartment(code, name, program);
   body.level = levelOf(program, code);
+
+  // Teacher typed by hand → locked (imports never change it). The lock can also be
+  // switched on/off explicitly; clearing the teacher to TBA unlocks it.
+  if (body.teacher !== undefined) {
+    body.teacher = String(body.teacher || '').trim() || 'TBA';
+    const changed = body.teacher !== String(existing.teacher || '');
+    if (changed) body.teacherSource = isRealTeacher(body.teacher) ? 'manual' : '';
+    if (body.teacherLocked === undefined && changed) body.teacherLocked = isRealTeacher(body.teacher);
+  }
+  if (body.teacherLocked !== undefined) body.teacherLocked = !!body.teacherLocked && isRealTeacher(body.teacher !== undefined ? body.teacher : existing.teacher);
 
   const course = await Course.findByIdAndUpdate(req.params.id, body, { new: true });
   await logActivity('course.update', `Course updated: ${course.name} (${course.code})`, 'info');

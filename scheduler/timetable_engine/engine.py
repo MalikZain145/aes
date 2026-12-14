@@ -120,8 +120,11 @@ def build(courses, students):
     for i, s in enumerate(students):
         s['cohort'] = f"{s['program']} | {s['batch']}"
         for code, title, cr in s['courses']:
+            if (code, title) not in pools and not by_code[code]:
+                continue                                  # course not offered this term
             k = (code, title) if (code, title) in pools else by_code[code][0]
-            enrol[k].append(i)
+            if not enrol[k] or enrol[k][-1] != i:         # same course twice for one student → once
+                enrol[k].append(i)
 
     offerings, log = [], collections.defaultdict(list)
     for k, rows in pools.items():
@@ -251,7 +254,27 @@ class Timetable:
             per[i] |= fs
         return per
 
-    def solve(self, seconds, hint=None):
+    def student_overlaps(self, start):
+        """(student, period) pairs where a student has two classes at once, for a start map."""
+        n = 0
+        for i, secs in self.fixed_sets().items():
+            seen = collections.Counter()
+            for sid in secs:
+                for si in self.secmap[sid]['sess']:
+                    st = start.get(si)
+                    if st is None:
+                        continue
+                    for t in range(st, st + self.sessions[si]['dur']):
+                        seen[t] += 1
+            n += sum(1 for v in seen.values() if v > 1)
+        return n
+
+    def solve(self, seconds, hint=None, soft=False):
+        """soft=True is the fallback when no clash-free timetable exists: teacher and
+        student overlaps become heavy penalties instead of hard rules, so a timetable is
+        still produced and every remaining clash is reported by verify().
+        soft='students' keeps teachers hard and only lets student overlaps be penalised
+        (used to improve a solution that a full clash-free re-solve could not beat)."""
         m = cp_model.CpModel()
         S = self.sessions
         X = {}
@@ -296,7 +319,12 @@ class Timetable:
             for t in range(self.T):
                 lits = [v for si in sess for v in occ(si, t)]
                 if len(lits) > 1:
-                    m.AddAtMostOne(lits)
+                    if soft is True or (soft == 'students' and kind == 'S'):
+                        ex = m.NewIntVar(0, len(lits), '')
+                        m.Add(ex >= sum(lits) - 1)
+                        penalties.append((ex, 5000 * (w if kind == 'S' else 1)))
+                    else:
+                        m.AddAtMostOne(lits)
             # daily load (soft)
             lim = self.spec.get('max_per_day_group', CFG['max_per_day_group']) if kind == 'S' \
                 else self.spec.get('max_per_day_teacher', CFG['max_per_day_teacher'])
@@ -375,6 +403,8 @@ class Timetable:
             for (si, st), v in X.items():
                 m.AddHint(v, hint.get(si) == st)
         solver = cp_model.CpSolver()
+        if hint:
+            solver.parameters.repair_hint = True           # start from the given timetable
         solver.parameters.max_time_in_seconds = seconds
         solver.parameters.num_workers = CFG['workers']
         t0 = time.time()
@@ -452,7 +482,8 @@ class Timetable:
         for s in self.secs:
             s['final'] = list(s['students'])
         for (i, oi), sid in self.floater_choice.items():
-            self.secmap[sid]['final'].append(i)
+            if i not in self.secmap[sid]['final']:
+                self.secmap[sid]['final'].append(i)
         for i, fsecs in self.extra_fixed.items():
             for sid in fsecs:
                 if i not in self.secmap[sid]['final']:
@@ -567,9 +598,16 @@ def run():
             print('  verify:', {k: len(v) for k, v in tt.report.items()}, flush=True)
             results[name] = tt
             continue
-        ok = tt.solve(CFG['solver_seconds'])
+        budget = int(spec.get('solver_seconds', CFG['solver_seconds']))
+        ok = tt.solve(budget)
         print(f'  solve: {tt.status} obj={getattr(tt, "objective", None)} '
               f'bound={getattr(tt, "bound", None)} {tt.solve_time:.0f}s cliques={tt.n_cliques}', flush=True)
+        if not ok:
+            # no clash-free timetable found (infeasible data, or out of time): still produce
+            # one, with overlaps as heavy penalties, so this level is never missing
+            print(f'  [{name}] no clash-free solution ({tt.status}) — solving with overlaps as penalties', flush=True)
+            ok = tt.solve(budget, soft=True)
+            print(f'  soft solve: {tt.status} obj={getattr(tt, "objective", None)}', flush=True)
         if not ok:
             results[name] = tt
             continue
@@ -581,8 +619,17 @@ def run():
             for (i, oi), sid in tt.floater_choice.items():
                 tt.extra_fixed[i].add(sid)
             tt.floater_choice = {}
-            ok = tt.solve(CFG['solver_seconds'], hint=dict(tt.start))
-            print(f'  re-solve (all students hard): {tt.status} obj={getattr(tt, "objective", None)}', flush=True)
+            first = dict(tt.start)
+            # a clash-free re-solve gets the full budget again: it is the step that can
+            # remove the floater clashes (BS is very tight: ~998 sessions for 1000 room-slots)
+            ok = tt.solve(max(60, budget), hint=first)
+            if not ok:                                     # keep the first solution rather than lose the level
+                tt.start, ok = first, True
+                for i in list(tt.extra_fixed):
+                    tt.extra_fixed[i] = set()
+                print(f'  re-solve: {tt.status} — keeping the first solution', flush=True)
+            else:
+                print(f'  re-solve: {tt.status} obj={getattr(tt, "objective", None)}', flush=True)
             bad = tt.enrol_floaters()
         tt.finalize_members()
         tt.assign_rooms()

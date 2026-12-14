@@ -165,6 +165,15 @@ async function findSeatForCourse(code, batchId, cell, myBatch, capOf = {}) {
     if (cap && (maxRow + 1) * 2 > cap) continue;
     return { room, seat: `${maxRow + 1}`, date, slot };
   }
+  // no free bench anywhere → still seat the student: an EXTRA seat (beyond the room's
+  // benches) in the room where most of this paper's students sit, so the invigilator
+  // has the paper there; the Exam Office arranges a chair/desk. Nobody else moves.
+  const count = (room) => Object.values(roomSeats[room]).reduce((n, r) => n + (r.L && r.L.course === CODE ? 1 : 0) + (r.R && r.R.course === CODE ? 1 : 0), 0);
+  const target = rooms.slice().sort((a, b) => count(b) - count(a))[0];
+  if (target) {
+    const maxRow = Math.max(0, ...Object.keys(roomSeats[target]).map(Number).filter((n) => !Number.isNaN(n)));
+    return { room: target, seat: `${maxRow + 1} (Extra)`, date, slot, extra: true };
+  }
   return null;
 }
 
@@ -273,7 +282,8 @@ exports.editCourse = async (req, res) => {
       await av.save();
       admitUpdated = true;
       cells.push({ date: spot.date, slot: spot.slot });
-      note = `${code} added — ${spot.dateDisp || spot.date} ${spot.slot}, ${spot.room} seat ${spot.seat}.`;
+      note = `${code} added — ${spot.dateDisp || spot.date} ${spot.slot}, ${spot.room} seat ${spot.seat}.`
+        + (spot.extra ? ` No free bench was left, so this is an EXTRA seat — arrange a chair/desk in ${spot.room}.` : '');
     } else {
       note = `${code} added to the registration, but it has no paper in the current datesheet${av ? '' : ''} — add it to the datesheet (Date Sheets → Update / Edit), then regenerate the admit cards.`;
     }
@@ -298,6 +308,7 @@ exports.editCourse = async (req, res) => {
             key: av.token ? admitCrypto.paperKey(av.token, newCode, spot.date, spot.slot) : '',
           });
           cells.push({ date: spot.date, slot: spot.slot });
+          if (spot.extra) note = `${newCode} — no free bench was left, so ${reg} has an EXTRA seat (${spot.room} ${spot.seat}); arrange a chair/desk there.`;
         } else {
           av.exams.push({ code: newCode, name: (c && c.name) || newCode, teacher: (c && c.teacher) || '', room: '', seat: '' });
           note = `${newCode} added to the card, but it is not scheduled in this exam (no seat).`;

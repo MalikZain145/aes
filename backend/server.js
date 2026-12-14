@@ -42,8 +42,6 @@ app.use('/api/teachers', require('./routes/teachers'));
 app.use('/api/rooms-labs', require('./routes/roomsLabs'));
 app.use('/api/generate', require('./routes/generate'));
 app.use('/api/exam-pipeline', require('./routes/examPipeline'));   // one-click end-to-end exam engine
-app.use('/api/search', require('./routes/search'));
-app.use('/api/assistant', require('./routes/assistant'));   // Ask Abasyn (voice) — exam data
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/dataset', require('./routes/dataset'));
 app.use('/api/schedule', require('./routes/schedule'));
@@ -60,6 +58,10 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/attendance', require('./routes/attendance'));
 app.use('/api/archive', require('./routes/archive'));
 app.use('/api/affairs', require('./routes/affairs'));
+app.use('/api/grades', require('./routes/grades'));          // marks, assignments, SGPA / CGPA
+app.use('/api/chat', require('./routes/chat'));              // messaging, groups, broadcasts
+app.use('/api/seating-rules', require('./routes/seatingRules')); // Exam Office keep-apart groups
+app.use('/api/staff', require('./routes/staff'));            // Exam Cell staff accounts (main controller)
 // Background tasks (long imports / admit cards) — the client polls here
 app.get('/api/jobs/:id', require('./middleware/auth'), require('./utils/jobs').jobStatus);
 // Offline exam scanner: encrypted day pack + queued attendance sync
@@ -109,7 +111,9 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/abasyn_sch
 // waited on connectDB/index-sync. The connection + startup tasks run in the background;
 // Mongoose buffers queries until the connection is ready, so API routes work the moment
 // the DB connects. Bind to 0.0.0.0 so phones on the same WiFi (the scanner) can reach it.
-app.listen(PORT, '0.0.0.0', () => {
+const httpServer = require('http').createServer(app);
+require('./chat/socket').init(httpServer);                   // live chat (Socket.IO)
+httpServer.listen(PORT, '0.0.0.0', () => {
   const os = require('os');
   const lans = [];
   const ifaces = os.networkInterfaces();

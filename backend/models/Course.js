@@ -45,6 +45,10 @@ const courseSchema = new mongoose.Schema(
 
     // Teacher display name (or "TBA")
     teacher: { type: String, default: 'TBA', trim: true },
+    // Set by hand on the Courses page → no import ever changes it (utils/courseMerge).
+    teacherLocked: { type: Boolean, default: false },
+    // where the teacher came from: 'import' (a file filled it) or 'manual'
+    teacherSource: { type: String, default: '' },
 
     enrolled: { type: Number, default: 0, min: 0 },
 

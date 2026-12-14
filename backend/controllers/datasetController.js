@@ -7,6 +7,7 @@ const Teacher = require('../models/Teacher');
 const StudentRegistration = require('../models/StudentRegistration');
 const { parseDataset } = require('../utils/datasetImporter');
 const { logActivity } = require('../utils/logger');
+const { mergeTeacher, isRealTeacher, note } = require('../utils/courseMerge');
 
 /**
  * POST /api/dataset/upload   (multipart, field "dataset")
@@ -24,6 +25,8 @@ exports.uploadDataset = async (req, res) => {
 
   const tmpPath = req.file.path;
   const replace = String(req.body.replace) === 'true';
+  // PREVIEW: work out exactly what this file would change, write nothing
+  const preview = String(req.body.preview) === 'true';
 
   try {
     // Parse first so a bad file doesn't wipe the DB
@@ -39,7 +42,60 @@ exports.uploadDataset = async (req, res) => {
       return res.status(400).json({ error: 'No valid courses found in the file. See the column report below for what was read and what is missing.', report });
     }
 
+    // ── what this file changes (also the PREVIEW) ──
+    const curCourses = await Course.find(replace ? {} : { fullCode: { $in: courses.map((c) => c.fullCode) } })
+      .select('fullCode code section teacher teacherLocked').lean();
+    const curByFull = new Map(curCourses.map((c) => [c.fullCode, c]));
+    const plan = { coursesNew: 0, coursesExisting: 0, teacherFilled: [], teacherKept: [], teacherLocked: [], teacherFilledCount: 0, teacherKeptCount: 0, teacherLockedCount: 0 };
+    const seenFull = new Set();
+    for (const r of courses) {
+      if (seenFull.has(r.fullCode)) continue;
+      seenFull.add(r.fullCode);
+      const cur = curByFull.get(r.fullCode);
+      if (!cur) { plan.coursesNew++; continue; }
+      plan.coursesExisting++;
+      const m = mergeTeacher(cur, r.teacher);
+      const row = { code: r.code, section: r.section || '', teacher: m.teacher, file: String(r.teacher || '') };
+      if (m.action === 'fill') { plan.teacherFilledCount++; note(plan.teacherFilled, row); }
+      else if (m.action === 'kept') { plan.teacherKeptCount++; note(plan.teacherKept, row); }
+      else if (m.action === 'locked') { plan.teacherLockedCount++; note(plan.teacherLocked, row); }
+    }
+    const regIds = [...new Set(studentRegistrations.map((r) => String(r.studentId || '').trim()).filter(Boolean))];
+    const curRegs = regIds.length ? await StudentRegistration.find({ studentId: { $in: regIds } }).select('studentId name program batch courses').lean() : [];
+    const curRegBy = new Map(curRegs.map((r) => [String(r.studentId), r]));
+    const sameList = (a, b) => { const x = [...(a || [])].map(String).sort(); const y = [...(b || [])].map(String).sort(); return x.length === y.length && x.every((v, i) => v === y[i]); };
+    let sNew = 0; let sChanged = 0; let sSame = 0;
+    const seenReg = new Set();
+    for (const r of studentRegistrations) {
+      const sid = String(r.studentId || '').trim();
+      if (!sid || seenReg.has(sid)) continue;
+      seenReg.add(sid);
+      const cur = curRegBy.get(sid);
+      if (!cur) sNew++;
+      else if ((cur.name || '') === (r.name || '') && (cur.program || '') === (r.program || '') && (cur.batch || '') === (r.batch || '') && sameList(cur.courses, r.courses)) sSame++;
+      else sChanged++;
+    }
+    const sTotalDb = await StudentRegistration.estimatedDocumentCount();
+    plan.students = { new: sNew, changed: sChanged, unchanged: sSame, inFile: seenReg.size, notInFileKept: Math.max(0, sTotalDb - (seenReg.size - sNew)) };
+
+    if (preview) {
+      return res.json({
+        ok: true, preview: true, replace,
+        courses: { inFile: seenFull.size, new: plan.coursesNew, existing: plan.coursesExisting },
+        teachers: {
+          filled: plan.teacherFilledCount, kept: plan.teacherKeptCount, locked: plan.teacherLockedCount,
+          filledList: plan.teacherFilled, keptList: plan.teacherKept, lockedList: plan.teacherLocked,
+        },
+        students: plan.students,
+        report,
+      });
+    }
+
+    // REPLACE keeps every teacher the courses already have: remember them, wipe,
+    // and give them back to the same course rows after the import.
+    let keepTeachers = null;
     if (replace) {
+      keepTeachers = new Map(curCourses.filter((c) => isRealTeacher(c.teacher)).map((c) => [c.fullCode, { teacher: c.teacher, teacherLocked: !!c.teacherLocked }]));
       // Teachers are NOT wiped: they carry Faculty IDs, faculty logins and invigilation
       // settings. New names from the report are added below.
       await Promise.all([Course.deleteMany({}), StudentRegistration.deleteMany({})]);
@@ -76,19 +132,34 @@ exports.uploadDataset = async (req, res) => {
       if (toFix.length) await Teacher.bulkWrite(toFix, { ordered: false });
     }
 
-    // Courses — existing ones are kept as they are; only new ones are inserted (bulk)
+    // Courses — new rows are inserted (bulk). Existing rows keep everything they
+    // have; only a missing teacher (empty / TBA) is filled from the file, never a
+    // teacher the course already has, and never one set by hand.
     let cCreated = 0;
     let cSkipped = 0;
+    let tFilled = 0;
     const autoSec = courses.filter((c) => c.autoSectioned).length;
-    const existing = new Set((await Course.find({ fullCode: { $in: courses.map((c) => c.fullCode) } }).select('fullCode').lean()).map((c) => c.fullCode));
-    const newDocs = []; const queued = new Set();
+    const existingDocs = replace ? [] : await Course.find({ fullCode: { $in: courses.map((c) => c.fullCode) } }).select('fullCode teacher teacherLocked').lean();
+    const existing = new Map(existingDocs.map((c) => [c.fullCode, c]));
+    const newDocs = []; const queued = new Set(); const fills = [];
     for (const r of courses) {
-      if (existing.has(r.fullCode) || queued.has(r.fullCode)) { cSkipped++; continue; }
+      if (queued.has(r.fullCode)) { cSkipped++; continue; }
+      const ex = existing.get(r.fullCode);
+      if (ex) {
+        queued.add(r.fullCode);
+        cSkipped++;
+        const m = mergeTeacher(ex, r.teacher);
+        if (m.action === 'fill') fills.push({ updateOne: { filter: { _id: ex._id }, update: { $set: { teacher: m.teacher, teacherSource: 'import' } } } });
+        continue;
+      }
       queued.add(r.fullCode);
+      const kept = keepTeachers && keepTeachers.get(r.fullCode);
+      const teacher = kept && (kept.teacherLocked || !isRealTeacher(r.teacher)) ? kept.teacher : r.teacher;
       newDocs.push({
+        ...(kept ? { teacherLocked: kept.teacherLocked, teacherSource: kept.teacherLocked ? 'manual' : 'import' } : (isRealTeacher(r.teacher) ? { teacherSource: 'import' } : {})),
         fullCode: r.fullCode, code: r.code, name: r.name, component: r.component,
         section: r.section, programBatch: r.programBatch, program: r.program,
-        academicTerm: r.academicTerm, teacher: r.teacher, enrolled: r.enrolled,
+        academicTerm: r.academicTerm, teacher, enrolled: r.enrolled,
         creditHours: r.creditHours != null ? r.creditHours : 3,
         ...(r.department ? { department: r.department } : {}),
         ...(r.level ? { level: r.level } : {}),
@@ -104,6 +175,7 @@ exports.uploadDataset = async (req, res) => {
         if (!(e.code === 11000 || (e.writeErrors || []).length)) throw e;
       }
     }
+    if (fills.length) { const bw = await Course.bulkWrite(fills, { ordered: false }); tFilled = bw.modifiedCount || 0; }
     progress('Saving student registrations…');
 
     // Student registrations (per-student name + program + courses) — this is what
@@ -144,7 +216,7 @@ exports.uploadDataset = async (req, res) => {
 
     await logActivity(
       'dataset.upload',
-      `Dataset imported: ${cCreated} courses, ${tCreated} teachers, ${rCreated + rUpdated} student registrations${replace ? ' (replaced existing)' : ''}`,
+      `Dataset imported: ${cCreated} courses, ${tCreated} teachers, ${tFilled} missing course teachers filled (${plan.teacherKeptCount} kept, ${plan.teacherLockedCount} locked), ${rCreated + rUpdated} student registrations${replace ? ' (replaced existing)' : ''}`,
       'success'
     );
 
@@ -154,6 +226,9 @@ exports.uploadDataset = async (req, res) => {
       coursesCreated: cCreated,
       coursesSkipped: cSkipped,
       teachersCreated: tCreated,
+      teachersFilled: tFilled,
+      teachersKept: plan.teacherKeptCount,
+      teachersLocked: plan.teacherLockedCount,
       autoSectioned: autoSec,
       registrationsCreated: rCreated,
       registrationsUpdated: rUpdated,

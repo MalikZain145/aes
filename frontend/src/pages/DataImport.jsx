@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, Loader2,
-  Database, Users, BookOpen, Layers, FileWarning, Trash2, GraduationCap, XCircle, Info, Table,
+  Database, Users, BookOpen, Layers, FileWarning, Trash2, GraduationCap, XCircle, Info, Table, Lock, Search,
 } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { useToast } from '../context/ToastContext';
@@ -19,6 +19,9 @@ export default function DataImport() {
   const [dragOver, setDragOver] = useState(false);
   const [report, setReport] = useState(null);       // column / row report (success or failure)
   const [failed, setFailed] = useState('');
+  // step 1 = check the file (nothing saved), step 2 = apply
+  const [preview, setPreview] = useState(null);
+  const [checking, setChecking] = useState(false);
 
   const pickFile = (f) => {
     if (!f) return;
@@ -30,6 +33,24 @@ export default function DataImport() {
     setResult(null);
     setReport(null);
     setFailed('');
+    setPreview(null);
+  };
+
+  const check = async () => {
+    if (!file) { toast.error('Choose a dataset file first.'); return; }
+    setChecking(true); setPreview(null); setResult(null); setFailed(''); setReport(null);
+    try {
+      const form = new FormData();
+      form.append('dataset', file);
+      form.append('replace', String(replace));
+      form.append('preview', 'true');
+      const res = await api.post('/dataset/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setPreview(res.data);
+      setReport(res.data.report || null);
+    } catch (err) {
+      const msg = errMsg(err, 'Could not read the file.');
+      toast.error(msg); setFailed(msg); setReport(err?.response?.data?.report || null);
+    } finally { setChecking(false); }
   };
 
   const onDrop = (e) => {
@@ -53,7 +74,8 @@ export default function DataImport() {
       });
       setResult(res.data);
       setReport(res.data.report || null);
-      toast.success(`Imported ${res.data.coursesCreated} courses and ${res.data.teachersCreated} teachers.`);
+      setPreview(null);
+      toast.success(`Imported ${res.data.coursesCreated} new courses · ${res.data.teachersFilled || 0} missing teachers filled · existing teachers kept.`);
       setFile(null);
       if (fileRef.current) fileRef.current.value = '';
     } catch (err) {
@@ -138,25 +160,34 @@ export default function DataImport() {
       {/* Replace toggle + action */}
       <div className="di-actions">
         <label className="di-replace">
-          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+          <input type="checkbox" checked={replace} onChange={(e) => { setReplace(e.target.checked); setPreview(null); }} />
           <span className="di-replace-box">{replace && <CheckCircle2 size={14} />}</span>
           <span className="di-replace-text">
             <strong>Replace all existing data</strong>
-            <small>Wipes current courses & teachers before importing. Leave off to merge/add.</small>
+            <small>Rebuilds the course list from this file. Course teachers already set are kept either way.</small>
           </span>
         </label>
 
-        <button className="btn btn-primary di-upload-btn" onClick={upload} disabled={uploading || !file}>
-          {uploading ? <><Loader2 size={17} className="spin" /> Importing…</> : <><Database size={17} /> Import dataset</>}
-        </button>
+        {!preview ? (
+          <button className="btn btn-primary di-upload-btn" onClick={check} disabled={checking || uploading || !file}>
+            {checking ? <><Loader2 size={17} className="spin" /> Checking…</> : <><Search size={17} /> Check file</>}
+          </button>
+        ) : (
+          <button className="btn btn-primary di-upload-btn" onClick={upload} disabled={uploading || !file}>
+            {uploading ? <><Loader2 size={17} className="spin" /> Importing…</> : <><Database size={17} /> Apply import</>}
+          </button>
+        )}
       </div>
 
       {replace && (
         <div className="di-warning">
           <AlertTriangle size={16} />
-          <span>Replace mode is on — all current courses and teachers will be deleted before import.</span>
+          <span>Replace mode is on — the course list is rebuilt from this file and students not in it are removed. Teachers already set on courses are kept.</span>
         </div>
       )}
+
+      {/* Preview — what Apply will change; nothing is saved yet */}
+      {preview && !result && <ImportPreview p={preview} />}
 
       {/* Result */}
       <AnimatePresence>
@@ -175,7 +206,9 @@ export default function DataImport() {
               <DiStat icon={BookOpen} value={result.coursesCreated} label="Courses added" />
               <DiStat icon={Users} value={result.teachersCreated} label="Teachers added" />
               <DiStat icon={Layers} value={result.autoSectioned} label="Auto-sectioned" />
-              <DiStat icon={FileWarning} value={result.coursesSkipped} label="Skipped (duplicates)" />
+              <DiStat icon={FileWarning} value={result.coursesSkipped} label="Already in system" />
+              <DiStat icon={Users} value={result.teachersFilled || 0} label="Missing teachers filled" />
+              <DiStat icon={Lock} value={(result.teachersKept || 0) + (result.teachersLocked || 0)} label="Teachers kept" />
             </div>
             {result.replaced && (
               <div className="di-result-note"><Trash2 size={14} /> Existing data was replaced.</div>
@@ -327,6 +360,55 @@ function DiStat({ icon: Icon, value, label }) {
       <Icon size={18} className="di-stat-icon" />
       <span className="di-stat-value">{value ?? 0}</span>
       <span className="di-stat-label">{label}</span>
+    </div>
+  );
+}
+
+function PreviewList({ title, rows, note }) {
+  if (!rows || !rows.length) return null;
+  return (
+    <details style={{ marginTop: 8 }}>
+      <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>{title} ({rows.length}{rows.length >= 300 ? '+' : ''})</summary>
+      {note && <div className="faint" style={{ fontSize: 12, margin: '4px 0' }}>{note}</div>}
+      <div style={{ maxHeight: 220, overflow: 'auto', fontSize: 12.5, marginTop: 4 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr style={{ textAlign: 'left', color: 'var(--muted)' }}><th>Course</th><th>Section</th><th>Teacher in system</th><th>In the file</th></tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} style={{ borderTop: '1px solid rgba(0,0,0,.06)' }}>
+                <td style={{ padding: '2px 4px' }}>{r.code}</td><td>{r.section || '—'}</td><td>{r.teacher}</td><td className="faint">{r.file || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+function ImportPreview({ p }) {
+  const t = p.teachers || {}; const st = p.students || {}; const c = p.courses || {};
+  return (
+    <div className="di-result card" style={{ marginTop: 18 }}>
+      <div className="di-result-head">
+        <Info size={22} />
+        <h3 className="font-display">Check before import — nothing has been saved yet</h3>
+      </div>
+      <div className="di-result-grid">
+        <DiStat icon={GraduationCap} value={st.new || 0} label="New students" />
+        <DiStat icon={GraduationCap} value={st.changed || 0} label="Students updated" />
+        <DiStat icon={BookOpen} value={c.new || 0} label="New courses" />
+        <DiStat icon={Users} value={t.filled || 0} label="Missing teachers to fill" />
+      </div>
+      <ul style={{ fontSize: 13, margin: '10px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>
+        <li>{st.unchanged || 0} students unchanged · {st.notInFileKept || 0} students not in this file {p.replace ? <b>will be removed (replace mode)</b> : 'are kept as they are'}.</li>
+        <li>{c.existing || 0} courses already in the system keep their data.</li>
+        <li><b>{(t.kept || 0) + (t.locked || 0)} course teachers are kept</b> even though the file names someone else or nobody{t.locked ? ` (${t.locked} set by hand and locked)` : ''}.</li>
+      </ul>
+      <PreviewList title="Teachers that will be filled" rows={t.filledList} note="These courses have no teacher yet; the file's teacher is taken." />
+      <PreviewList title="Teachers kept (file differs)" rows={t.keptList} note="The course already has a teacher, so it stays. Change it on the Courses page if the file is right." />
+      <PreviewList title="Teachers locked by hand" rows={t.lockedList} note="Set on the Courses page — imports never change these." />
+      <p className="di-result-foot">Press <b>Apply import</b> to save these changes.</p>
     </div>
   );
 }

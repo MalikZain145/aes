@@ -55,6 +55,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    // send each role back to its own sign-in door: staff → /admin, students & faculty → /login
+    try {
+      const role = JSON.parse(localStorage.getItem('abasyn_admin') || 'null')?.role;
+      if (role) localStorage.setItem('abasyn_portal', ['admin', 'finance', 'affairs'].includes(role) ? 'staff' : 'campus');
+    } catch { /* keep the last door */ }
     localStorage.removeItem('abasyn_token');
     localStorage.removeItem('abasyn_admin');
     setAdmin(null);

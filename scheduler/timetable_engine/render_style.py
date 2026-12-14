@@ -132,6 +132,15 @@ def teacher_initials(name):
     return ('Dr' + ini) if dr else ini
 
 
+def teacher_full(name):
+    """Full teacher name as the app shows it: 'CS-12 - Dr. Asad Khan' → 'Dr. Asad Khan'; blank → 'TBA'."""
+    n = str(name or '').strip()
+    if not n or n.upper() in ('TBA', 'NONE', 'NULL', 'NO TEACHER', 'N/A', '-'):
+        return 'TBA'
+    n = re.sub(r'^[A-Z]{2,4}-\d+\s*-\s*', '', n)
+    return re.sub(r'\s+', ' ', n).strip() or 'TBA'
+
+
 def short_room(name):
     """'Auditorium (J-205)' → 'J-205', 'Main Hall-B(J-Block)' → 'Main Hall-B' (as on the official sheet)"""
     n = str(name or '').strip()
@@ -145,7 +154,7 @@ def line_for(e, multi):
     code = e.get('course_code', '')
     sec = e.get('section', '')
     secp = f' ({sec})' if multi and sec else ''
-    return f"{code}{secp}-{abbr(e.get('course_title', ''))}-{teacher_initials(e.get('teacher'))} [{short_room(e.get('room', ''))}]"
+    return f"{code}{secp}-{abbr(e.get('course_title', ''))}-{teacher_full(e.get('teacher'))} [{short_room(e.get('room', ''))}]"
 
 
 def ampm(hhmm):
@@ -293,12 +302,17 @@ def build_pdf(data, out_path, logo=None):
         slotw = (TW - DAYW - (BRKW if any(c[0] == 'break' for c in cols) else 0)) / max(1, nslot)
         widths = [DAYW] + [BRKW if c[0] == 'break' else slotw for c in cols]
         bi = next((k + 1 for k, c in enumerate(cols) if c[0] == 'break'), None)
-        avail = PAGE[1] - TM - BM - 60             # one day row must fit on a page
         for di, day in enumerate(tt['days']):
             per = {i: tt['cells'].get((day, i), []) for i in range(nslot)}
+            # the whole day (its header + classes + lab row, and the title band on the first
+            # day) must fit on one page — measure the real wrapped height and shrink the font
+            hh_ = 48 if di == 0 else 28
+            avail = PAGE[1] - TM - BM - hh_ - 26 - 14 - (BAND_H if di == 0 else 0)
+            def tallest(sz):
+                return max([cell_par(v, slotw, sz).wrap(slotw - 4, 10000)[1] for v in per.values()] + [0]) + 6
             size = 8.0
-            while size > 5.2 and max([lines_needed(v, slotw, size) for v in per.values()] + [0]) * size * 1.22 + 12 > avail:
-                size -= 0.4
+            while size > 4.0 and tallest(size) > avail:
+                size -= 0.3
             head = [''] + [Paragraph('Break' if c[0] == 'break' and di == 0 else ('' if c[0] == 'break' else slot_label(slots[c[1]])), hstyle) for c in cols]
             row = [Paragraph(str(day).upper()[:3], dstyle)] + ['' if c[0] == 'break' else cell_par(per[c[1]], slotw, size) for c in cols]
             lab = [''] + ['' for _ in cols]

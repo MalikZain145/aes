@@ -297,6 +297,21 @@ def _is_first_slot_dept(code: str) -> bool:
     return any(c.startswith(str(p).upper()) for p in prefixes if str(p).strip())
 
 
+# Exam-office rule (FINALS only): these papers are always written in the SECOND
+# slot of the day (01:00-03:00), never in the first. Matched by code or by title so
+# the same course under another code is caught too.
+SECOND_SLOT_CODES = {"CS313", "AI252", "CS390", "CS304", "MG404"}
+_SECOND_SLOT_TITLE = re.compile(
+    r"neural\s+networks?.*deep\s+learning|information\s+security|entrepreneurship|analysis\s+of\s+algorithms?",
+    re.I)
+SECOND_SLOT_ACTIVE = False      # set by run(): True only for a FINALS datesheet with the 2 standard slots
+
+
+def _is_second_slot_course(code: str, name: str) -> bool:
+    c = re.sub(r"\s+", "", str(code or "")).upper()
+    return c in SECOND_SLOT_CODES or bool(_SECOND_SLOT_TITLE.search(str(name or "")))
+
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # DATA LOADING  (supports BOTH dataset shapes)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -352,6 +367,8 @@ def load_courses_generic(df: pd.DataFrame) -> list:
                 })
                 if batch_label:
                     c["batches"].add(batch_label)
+                    if sid:
+                        c.setdefault("bcount", defaultdict(int))[batch_label] += 1
                 if sid:
                     c["students"].add(sid)
 
@@ -396,6 +413,7 @@ def load_courses_generic(df: pd.DataFrame) -> list:
             "name": c["name"],
             "batches": c["batches"],
             "students": c["students"],
+            "bcount": dict(c.get("bcount") or {}),
             "label": label,
         })
     return out
@@ -466,6 +484,7 @@ def load_courses_from_json(path: Path) -> list:
                 c["students"].add(sid)
                 if batch:
                     c["batches"].add(batch)
+                    c.setdefault("bcount", defaultdict(int))[batch] += 1
 
     # When real rosters are present, a course NO student sits gets NO paper — this
     # drops ghost / zero-enrolment offerings so the datesheet never carries an empty
@@ -478,6 +497,7 @@ def load_courses_from_json(path: Path) -> list:
         out.append({
             "code": c["code"], "name": c["name"],
             "batches": c["batches"], "students": c["students"],
+            "bcount": dict(c.get("bcount") or {}),
             "label": f"{c['code']}  {c['name']}".strip(),
         })
     return out
@@ -651,6 +671,16 @@ def apply_merges(courses: list, merge_groups: list, force_merges: bool = False):
 apply_merges.last_warnings = []
 
 
+def _core_batches(bcount, n_students):
+    """The batches a paper really BELONGS to (for the one-paper-a-day batch rule): a
+    batch with a real share of its students — not a few repeaters from another intake."""
+    need = max(3, 0.2 * (n_students or 0))
+    core = {b for b, k in bcount.items() if k >= need}
+    if not core and bcount:
+        core = {max(bcount, key=bcount.get)}
+    return core
+
+
 def _make_unit(members: list, english: bool = False):
     codes = [m["code"] for m in members]
     names = [m["name"] for m in members]
@@ -659,9 +689,12 @@ def _make_unit(members: list, english: bool = False):
     labels = []
     first_slot = False
     is_eng = english
+    bcount = defaultdict(int)
     for m in members:
         batches |= m["batches"]
         students |= m["students"]
+        for b, k in (m.get("bcount") or {}).items():
+            bcount[b] += k
         labels.append(m["label"])
         if _is_first_slot_dept(m["code"]):
             first_slot = True
@@ -670,6 +703,8 @@ def _make_unit(members: list, english: bool = False):
     return {
         "codes": codes, "names": names, "batches": batches, "students": students,
         "labels": labels, "first_slot": first_slot, "english": is_eng,
+        "second_slot": any(_is_second_slot_course(m["code"], m["name"]) for m in members),
+        "core_batches": _core_batches(bcount, len(students)) if bcount else set(batches),
     }
 
 
@@ -1150,6 +1185,107 @@ def _valid_cells(dates, slots):
     return [(d, s) for d in range(len(dates)) for s in _day_slots(dates, d, n, slots)]
 
 
+def _one_per_day_layout(units, dates, slots, cap_per_cell=None, time_limit_s=60):
+    """FINALS helper: try to give every paper a DAY so that no student has two papers on
+    one day (a graph colouring over days — small and fast), then split each day's papers
+    over its slots (second-slot courses → slot 2, first-slot departments → slot 1, the
+    rest balancing the seats). Returns a full schedule {(d, s): [units]} or None when the
+    window cannot hold one paper a day. Used as a complete, feasible warm start."""
+    from ortools.sat.python import cp_model
+    cells = _valid_cells(dates, slots)
+    days = sorted({c[0] for c in cells})
+    if not days:
+        return None
+    cells_by_day = {d: [c for c in cells if c[0] == d] for d in days}
+    n = len(units)
+    stu = defaultdict(set)
+    for ui, u in enumerate(units):
+        for sid in u["students"]:
+            stu[sid].add(ui)
+    groups = {frozenset(v) for v in stu.values() if len(v) > 1}
+    # keep only maximal sets (a subset adds nothing)
+    gl = sorted(groups, key=len, reverse=True)
+    keep = []
+    for g in gl:
+        if not any(g <= k for k in keep):
+            keep.append(g)
+    m = cp_model.CpModel()
+    y = {(ui, d): m.NewBoolVar(f"y{ui}_{d}") for ui in range(n) for d in days}
+    for ui in range(n):
+        m.Add(sum(y[(ui, d)] for d in days) == 1)
+    for g in keep:
+        for d in days:
+            m.Add(sum(y[(ui, d)] for ui in g) <= 1)
+    size = [len(u["students"]) for u in units]
+    tot = sum(size) or 1
+    if cap_per_cell:
+        for d in days:
+            m.Add(sum(size[ui] * y[(ui, d)] for ui in range(n)) <= cap_per_cell * len(cells_by_day[d]))
+    # pinned papers: at most as many per day as fit their slot without a student clash
+    # (they cannot clash anyway — one paper a day), so only seats matter → handled above.
+    # batch rule (soft) + even days
+    pen = []
+    bunits = defaultdict(list)
+    for ui, u in enumerate(units):
+        for b in (u.get("core_batches") or u.get("batches") or ()):
+            if b:
+                bunits[b].append(ui)
+    for bi, (b, uis) in enumerate(bunits.items()):
+        if len(uis) < 2:
+            continue
+        for d in days:
+            ov = m.NewIntVar(0, len(uis), f"b{bi}_{d}")
+            m.Add(sum(y[(ui, d)] for ui in uis) - 1 <= ov)
+            pen.append(ov)
+    mx = m.NewIntVar(0, tot, "mx")
+    for d in days:
+        m.Add(sum(size[ui] * y[(ui, d)] for ui in range(n)) <= mx)
+    m.Minimize(100 * sum(pen) + mx)
+    sv = cp_model.CpSolver()
+    sv.parameters.max_time_in_seconds = float(time_limit_s)
+    sv.parameters.num_search_workers = 8
+    st = sv.Solve(m)
+    if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        print(f"[days] one-paper-a-day colouring: {sv.StatusName(st)} in {len(days)} day(s)", file=sys.stderr)
+        return None
+    day_of = {ui: next(d for d in days if sv.Value(y[(ui, d)])) for ui in range(n)}
+    schedule = {(d, s): [] for d in range(len(dates)) for s in range(len(slots))}
+    for d in days:
+        dc = [c for c in cells_by_day[d]]
+        load = {c: 0 for c in dc}
+        uis = sorted([ui for ui in range(n) if day_of[ui] == d], key=lambda ui: -size[ui])
+        for ui in uis:
+            u = units[ui]
+            opts = dc
+            if SECOND_SLOT_ACTIVE and u.get("second_slot"):
+                opts = [c for c in dc if c[1] == 1] or dc
+            elif u.get("first_slot"):
+                opts = [c for c in dc if c[1] == 0] or dc
+            c = min(opts, key=lambda c: load[c])
+            schedule[c].append(u)
+            load[c] += size[ui]
+    print(f"[days] one-paper-a-day colouring found in {len(days)} day(s) "
+          f"({sv.StatusName(st)}, batch-day overlaps {int(sum(sv.Value(p) for p in pen))})", file=sys.stderr)
+    return schedule
+
+
+def _two_a_day_students(schedule):
+    per = defaultdict(lambda: defaultdict(int))
+    for (d_i, _s), us in schedule.items():
+        for u in us:
+            for sid in u["students"]:
+                per[sid][d_i] += 1
+    return sum(1 for dc in per.values() if any(v >= 2 for v in dc.values()))
+
+
+def _papers_per_student(units):
+    out = defaultdict(set)
+    for ui, u in enumerate(units):
+        for sid in u["students"]:
+            out[sid].add(ui)
+    return out
+
+
 def schedule_units_cpsat(units, dates, slots, cap_per_cell=None, max_per_day=2,
                          time_limit_s=180, hint_schedule=None, cohort="bs",
                          same_day_groups=None, soft_capacity=False, soft_max_per_day=False):
@@ -1194,6 +1330,14 @@ def schedule_units_cpsat(units, dates, slots, cap_per_cell=None, max_per_day=2,
     x = {(ui, c): model.NewBoolVar(f"x_{ui}_{c[0]}_{c[1]}") for ui in range(n_units) for c in cells}
     for ui in range(n_units):
         model.Add(sum(x[(ui, c)] for c in cells) == 1)
+    # FINALS rule: the fixed list of courses (CS313, AI252, CS390, CS304, MG404 …)
+    # is written only in the SECOND slot (01:00-03:00) — never in the first.
+    if SECOND_SLOT_ACTIVE:
+        for ui in range(n_units):
+            if units[ui].get("second_slot"):
+                for c in cells:
+                    if c[1] != 1:
+                        model.Add(x[(ui, c)] == 0)
     # HARD — SACRED: conflicting units (share a student) never share a cell. This is
     # the one constraint we never relax: no student ever sits two papers in the same
     # slot. Everything below (seat capacity, ≤max/day, same-day grouping) yields to it
@@ -1293,6 +1437,24 @@ def schedule_units_cpsat(units, dates, slots, cap_per_cell=None, max_per_day=2,
                 b2b_terms.append(w * bb)
         gi += 1
 
+    # BATCH rule (preferred): a batch (program + intake) should write at most ONE
+    # paper a day — even when no single student has both papers (electives, repeat
+    # courses). Soft, but weighted above back-to-back and load balance.
+    batch_pen = []
+    _bunits = defaultdict(list)
+    for ui, u in enumerate(units):
+        for b in (u.get("core_batches") or u.get("batches") or ()):
+            if b:
+                _bunits[b].append(ui)
+    for bi, (b, uis) in enumerate(_bunits.items()):
+        if len(uis) < 2:
+            continue
+        for d in days:
+            cnt = sum(x[(ui, c)] for ui in uis for c in cells_by_day[d])
+            ov = model.NewIntVar(0, len(uis), f"bday_{bi}_{d}")
+            model.Add(cnt - 1 <= ov)
+            batch_pen.append(ov)
+
     # load balance: minimise the busiest cell's enrolment
     loads = {c: sum(len(units[ui]["students"]) * x[(ui, c)] for ui in range(n_units)) for c in cells}
     maxload = model.NewIntVar(0, total_students or 1, "maxload")
@@ -1322,6 +1484,7 @@ def schedule_units_cpsat(units, dates, slots, cap_per_cell=None, max_per_day=2,
         + 50_000 * sum(light_pen)
         + 100 * sum(light_load)
         + 1000 * sum(two_terms)
+        + 400 * sum(batch_pen)
         + 200 * sum(b2b_terms)
         + 2 * maxload
     )
@@ -1399,7 +1562,26 @@ def _reduce_back_to_back(schedule, dates, slots, cap_per_cell=None, rounds=8):
         # papers sid sits on `day`, EXCLUDING the unit currently at `frm` (being moved)
         return sum(1 for c2 in stu[sid] if c2 != frm and c2[0] == day)
 
+    def batch_busy(u, day, frm):
+        # another paper of one of u's batches already sits on `day` (batch rule)
+        bs = u.get("core_batches") or set()
+        if not bs:
+            return False
+        for c2 in cells:
+            if c2[0] != day or c2 == frm:
+                continue
+            for uu in schedule.get(c2, []):
+                if uu is not u and (uu.get("core_batches") or set()) & bs:
+                    return True
+        return False
+
     def can_place(u, cell, frm):
+        if u.get("first_slot") and cell[1] != 0:
+            return False                           # pinned to the first slot
+        if SECOND_SLOT_ACTIVE and u.get("second_slot") and cell[1] != 1:
+            return False                           # finals: pinned to the second slot
+        if cell[0] != frm[0] and batch_busy(u, cell[0], frm):
+            return False                           # keep a batch to one paper a day
         for uu in schedule[cell]:
             if uu is not u and (u["students"] & uu["students"]):
                 return False                       # same-slot student clash
@@ -2928,6 +3110,19 @@ def run(config: dict) -> dict:
     except Exception:
         max_per_day = 1
 
+    # FINALS rule (exam office): a student NEVER writes two final papers on one day.
+    # This is hard for every finals datesheet; if the chosen window is too short the
+    # window is extended day by day until it holds (reported as window_extended).
+    # Mids keep the admin's choice (two a day is allowed there when needed).
+    finals_one_per_day = exam_type == "finals" and not config.get("allow_two_finals_per_day")
+    if finals_one_per_day:
+        max_per_day = 1
+    # second-slot courses (CS313, AI252, CS390, CS304, MG404 …) — finals with the 2 standard slots
+    global SECOND_SLOT_ACTIVE
+    SECOND_SLOT_ACTIVE = exam_type == "finals" and len(slots) >= 2 and not SLOT_MASK
+    requested_days = n_days
+    window_extended = 0
+
     # ---- schedule --------------------------------------------------------
     # PRIMARY: OR-Tools CP-SAT finds the optimal slot layout — fewest student-days
     # with 2 papers, fewest back-to-back pairs, balanced load — while guaranteeing
@@ -2954,7 +3149,71 @@ def run(config: dict) -> dict:
             #   1: seat capacity soft (allow a slot to over-fill)
             #   2: + ≤2/day soft (allow a 3rd paper in a day as a last resort)
             _cp_err = None
-            for _sc, _smd in ((False, False), (True, False), (True, True)):
+            if finals_one_per_day:
+                # FINALS: one paper per student per day is HARD. Try the chosen window;
+                # if it cannot hold, add one exam day at a time (seats may over-fill a
+                # slot before a day is added). A student with k papers needs >= k days.
+                _need = max((len(v) for v in _papers_per_student(units).values()), default=1)
+                _max_extra = int(config.get("max_extra_days") or 8)
+                _try_time = int(config.get("cpsat_probe_time") or min(_cpsat_time, 150))
+                _days_try = max(n_days, _need)
+                _best = None                    # (2-a-day students, schedule, dates)
+                while _days_try <= n_days + _max_extra:
+                    _dates_try = get_exam_dates(start_date, _days_try, config.get("exclude_dates"))
+                    # 1) fast day-colouring: is one paper a day possible in this window?
+                    _col = _one_per_day_layout(units, _dates_try, slots, cap_per_cell=cap_per_cell,
+                                               time_limit_s=min(90, _try_time))
+                    if _col is not None:
+                        hint = _col                      # complete, feasible warm start
+                    elif _best is not None:
+                        # warm-start from the best layout so far (its days are still
+                        # valid; the added day starts empty) — far better than a fresh greedy
+                        hint = {c: list(us) for c, us in _best[1].items()}
+                    elif _days_try != len(dates):
+                        hint, _ = schedule_units(units, _dates_try, slots, papers_per_slot,
+                                                 force_fit=True, max_per_day=1, restarts=2)
+                    if _col is None and _days_try < n_days + _max_extra:
+                        # the colouring proved (or could not find) no 1-a-day layout → next day
+                        print(f"[cpsat] finals: one paper a day does not fit in {_days_try} day(s) — adding a day",
+                              file=sys.stderr)
+                        _days_try += 1
+                        continue
+                    # one paper a day is weighted far above everything else (soft only so
+                    # the solver always returns a layout we can measure); seat capacity is
+                    # soft too. 0 students with two papers a day → accept this window.
+                    try:
+                        _sch = schedule_units_cpsat(
+                            units, _dates_try, slots, cap_per_cell=cap_per_cell, max_per_day=1,
+                            time_limit_s=_try_time, hint_schedule=hint, cohort=_cohort_tag,
+                            same_day_groups=config.get("same_day_groups") or [],
+                            soft_capacity=True, soft_max_per_day=True)
+                    except Exception as _e:
+                        _cp_err = _e
+                        _sch = None
+                    if _sch is not None:
+                        _two = _two_a_day_students(_sch)
+                        if _best is None or _two < _best[0]:
+                            _best = (_two, _sch, _dates_try)
+                        if _two == 0:
+                            break
+                        print(f"[cpsat] finals: {_two} student(s) would have 2 papers a day in "
+                              f"{_days_try} day(s) — adding a day", file=sys.stderr)
+                    else:
+                        print(f"[cpsat] finals: no layout in {_days_try} day(s) — adding a day", file=sys.stderr)
+                    _days_try += 1
+                if _best is not None:
+                    schedule, dates = _best[1], _best[2]
+                    used_cpsat = True
+                    if _best[0]:
+                        print(f"[cpsat] finals: best window still has {_best[0]} student(s) with 2 papers a day "
+                              f"(max extra days reached)", file=sys.stderr)
+                if used_cpsat:
+                    window_extended = len(dates) - requested_days
+                    n_days = len(dates)
+                    if window_extended > 0:
+                        print(f"[cpsat] finals window extended by {window_extended} day(s) "
+                              f"to keep one paper per student per day", file=sys.stderr)
+            for _sc, _smd in (() if used_cpsat else ((False, False), (True, False), (True, True))):
                 try:
                     schedule = schedule_units_cpsat(
                         units, dates, slots, cap_per_cell=cap_per_cell, max_per_day=2,
@@ -2981,6 +3240,19 @@ def run(config: dict) -> dict:
     if not used_cpsat:
         schedule, unplaced = schedule_units(units, dates, slots, papers_per_slot,
                                             force_fit=True, max_per_day=max_per_day, restarts=12)
+        if SECOND_SLOT_ACTIVE:
+            # finals: move a second-slot course out of the first slot (same day) when
+            # that creates no student clash
+            for (d_i, s_i) in list(schedule.keys()):
+                if s_i == 1:
+                    continue
+                for u in list(schedule[(d_i, s_i)]):
+                    if not u.get("second_slot"):
+                        continue
+                    tgt = schedule.setdefault((d_i, 1), [])
+                    if not any(u["students"] & o["students"] for o in tgt):
+                        schedule[(d_i, s_i)].remove(u)
+                        tgt.append(u)
 
     # ---- final clash removal + count --------------------------------------
     # CP-SAT and the per-day column mask (BTech) each place papers in already-valid
@@ -3140,6 +3412,15 @@ def run(config: dict) -> dict:
     for day_counts in _psd.values():
         if any(cnt >= 2 for cnt in day_counts.values()):
             students_two_same_day += 1
+    # batch rule: (batch, day) pairs where one batch writes 2+ papers on one day
+    _bd = defaultdict(lambda: defaultdict(int))
+    for (d_i, _s_i), cu in schedule.items():
+        for u in cu:
+            for b in (u.get("core_batches") or u.get("batches") or ()):
+                _bd[b][d_i] += 1
+    batch_two_same_day = sum(1 for dc in _bd.values() for cnt in dc.values() if cnt >= 2)
+    second_slot_off = [", ".join(u["codes"]) for (d_i, s_i), cu in schedule.items() for u in cu
+                       if SECOND_SLOT_ACTIVE and u.get("second_slot") and s_i != 1]
 
     # If the user's window is too tight to be clash-free, compute the smallest
     # number of days that WOULD be clash-free (same per-slot balancing), so the
@@ -3216,6 +3497,11 @@ def run(config: dict) -> dict:
         "students_affected": len(students_affected),
         "same_day_pairs": same_day_pairs,
         "students_two_same_day": students_two_same_day,
+        "batch_two_same_day": batch_two_same_day,
+        "window_extended": window_extended,
+        "requested_days": requested_days,
+        "finals_one_per_day": finals_one_per_day,
+        "second_slot_courses_off": second_slot_off,
         "batch_overlaps": batch_overlaps,
         "batches_affected": len(batches_affected),
         "total_days": len(dates),
@@ -3310,6 +3596,11 @@ def run(config: dict) -> dict:
         "external_clash_moves": external_clash_moves,
         "students_affected": len(students_affected),
         "students_two_same_day": students_two_same_day,
+        "batch_two_same_day": batch_two_same_day,
+        "window_extended": window_extended,
+        "requested_days": requested_days,
+        "finals_one_per_day": finals_one_per_day,
+        "second_slot_courses_off": second_slot_off,
         "same_day_pairs": same_day_pairs,
         "used_cpsat": used_cpsat,
         "batch_overlaps": batch_overlaps,

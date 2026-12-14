@@ -915,6 +915,111 @@ def _hall_plan(sizes, big, venues):
     return None
 
 
+def _keep_apart(placed, seat_map, meta, groups):
+    """EXAM OFFICE 'keep apart' list: students of one group never sit in the SAME room
+    of a sitting. After normal seating, a group member who shares a room with another
+    member is swapped with a student in a different room — preferring a student of the
+    SAME paper (the room layout and bench rule stay exactly as they were), otherwise any
+    student whose swap still keeps both benches valid (different paper and different
+    batch side by side). Returns the number of swaps and the students still sharing."""
+    if not groups:
+        return 0, []
+    pos = {p["sid"]: p for p in placed if p.get("room") not in (None, "UNASSIGNED")}
+    bench = defaultdict(dict)                    # (room,row) -> {col: placed}
+    for p in pos.values():
+        bench[(p["room"], p["row"])][p["col"]] = p
+
+    def paper(sid):
+        return str(meta.get(sid, {}).get("paper") or meta.get(sid, {}).get("course") or "")
+
+    def batch(sid):
+        return _batch_key(meta.get(sid, {}))
+
+    def partner(p):
+        other = "R" if p["col"] == "L" else "L"
+        return bench[(p["room"], p["row"])].get(other)
+
+    def pair_cost(sid, spot, ignore):
+        """bench-rule cost of `sid` sitting at `spot`: 2 = same paper as the partner,
+        1 = same batch, 0 = fine (the partner is the one already beside that spot)."""
+        q = partner(spot)
+        if q is None or q["sid"] in ignore:
+            return 0
+        if paper(q["sid"]) == paper(sid):
+            return 2
+        return 1 if batch(q["sid"]) == batch(sid) else 0
+
+    def ok_at(sid, spot, ignore):
+        """sid may sit at `spot` (a placed record) — its bench partner there (if any,
+        and not `ignore`) writes a different paper and is of a different batch."""
+        q = partner(spot)
+        if q is None or q["sid"] in ignore:
+            return True
+        return paper(q["sid"]) != paper(sid) and batch(q["sid"]) != batch(sid)
+
+    member_of = defaultdict(set)
+    for gi, g in enumerate(groups):
+        for sid in g:
+            member_of[str(sid)].add(gi)
+
+    def room_has_mate(sid, room, skip):
+        for gi in member_of.get(sid, ()):
+            for other in groups[gi]:
+                o = str(other)
+                if o != sid and o not in skip and o in pos and pos[o]["room"] == room:
+                    return True
+        return False
+
+    swaps = 0
+    for gi, g in enumerate(groups):
+        present = [str(s) for s in g if str(s) in pos]
+        for _ in range(len(present) * 2):
+            by_room = defaultdict(list)
+            for sid in present:
+                by_room[pos[sid]["room"]].append(sid)
+            clash = next((v for v in by_room.values() if len(v) > 1), None)
+            if not clash:
+                break
+            m = clash[1]
+            mp = pos[m]
+            best = None
+            for c, cp in pos.items():
+                if cp["room"] == mp["room"] or c in member_of:
+                    continue
+                if room_has_mate(m, cp["room"], {c}):
+                    continue                     # the new room must not hold another mate
+                same_paper = paper(c) == paper(m)
+                if pair_cost(m, cp, {c, m}) + pair_cost(c, mp, {c, m}) > \
+                        pair_cost(c, cp, {c, m}) + pair_cost(m, mp, {c, m}):
+                    continue                     # the swap must not make a bench worse
+                rank = (0 if same_paper else 1, 0 if cp["col"] == mp["col"] else 1)
+                if best is None or rank < best[0]:
+                    best = (rank, c)
+                    if rank == (0, 0):
+                        break
+            if best is None:
+                break
+            c = best[1]
+            cp = pos[c]
+            keys = ("room", "row", "col", "seat")
+            a = {k: mp[k] for k in keys}
+            b = {k: cp[k] for k in keys}
+            mp.update(b); cp.update(a)
+            bench[(mp["room"], mp["row"])][mp["col"]] = mp
+            bench[(cp["room"], cp["row"])][cp["col"]] = cp
+            seat_map[m] = (mp["room"], mp["seat"])
+            seat_map[c] = (cp["room"], cp["seat"])
+            swaps += 1
+    left = []
+    for g in groups:
+        rooms = defaultdict(list)
+        for s in g:
+            if str(s) in pos:
+                rooms[pos[str(s)]["room"]].append(str(s))
+        left += [v for v in rooms.values() if len(v) > 1]
+    return swaps, left
+
+
 def seat_session(session_students, venues, small_first=False, halls=None):
     """Seat one session.
     1. Merged codes are ONE paper (union-find) — never on both seats of a bench.
@@ -1616,6 +1721,43 @@ def render_identification_sheets(sessions_layout, meta, code_title, out_path):
     if first:
         story.append(P("No students to list.", S["value"]))
     doc.build(story)
+
+
+def render_idsheets_zip(sessions_layout, meta, code_title, zip_path):
+    """A ZIP with ONE identification-sheet PDF per COURSE CODE (every room and sitting of
+    that course in one file), inside the folder "Identification Sheets by Course/".
+    Codes of a merged paper (one question paper, several codes) get SEPARATE files —
+    each code's students on its own sheets. Returns the number of course files."""
+    import tempfile
+    import zipfile
+    by_code = defaultdict(list)                     # code -> [(session, room, rows)]
+    for sess in sessions_layout:
+        for room in sess.get("rooms") or []:
+            rows_by = defaultdict(list)
+            for r in room.get("rows") or []:
+                rows_by[str(r.get("course") or "").upper()].append(r)
+            for code, rows in rows_by.items():
+                if code:
+                    by_code[code].append((sess, room, rows))
+    folder = "Identification Sheets by Course"
+    n = 0
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for code in sorted(by_code):
+            sess_f = []
+            for sess, room, rows in by_code[code]:
+                key = (sess.get("date"), sess.get("slot"))
+                hit = next((x for x in sess_f if (x.get("date"), x.get("slot")) == key), None)
+                if hit is None:
+                    hit = {**{k: v for k, v in sess.items() if k != "rooms"}, "rooms": []}
+                    sess_f.append(hit)
+                hit["rooms"].append({"name": room["name"], "rows": rows})
+            title = str(code_title.get(code, "") or "").strip()
+            safe = re.sub(r'[\\/:*?"<>|]+', " ", f"{code} - {title}" if title else code).strip()[:120]
+            pdf = os.path.join(tmp, f"{n}.pdf")
+            render_identification_sheets(sess_f, meta, code_title, pdf)
+            zf.write(pdf, f"{folder}/{safe}.pdf")
+            n += 1
+    return n
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -2577,6 +2719,10 @@ def run(config: dict) -> dict:
     # a 03:00-04:30 paper can therefore never share a room. Falls back to every
     # venue only if the rule would leave the session without enough seats.
     turnover = int(config.get("room_turnover_min", 30) or 0)
+    # Exam Office "keep apart" groups: students of a group never share a room in a sitting
+    keep_apart = [[str(x).strip() for x in g if str(x).strip()] for g in (config.get("keep_apart") or [])]
+    keep_apart = [g for g in keep_apart if len(g) >= 2]
+    keep_apart_report = {"groups": len(keep_apart), "swaps": 0, "unresolved": []}
     room_free_at = {}                     # (date, room) -> minute the room frees up
     turnover_relaxed = []
 
@@ -2609,6 +2755,14 @@ def run(config: dict) -> dict:
                 turnover_relaxed.append(f"{_gdate0} {_gstart//60:02d}:{_gstart%60:02d}")
         seat_map, placed, stats = seat_session(attendees, _venues, small_first=_small_first,
                                                 halls=config.get("exam_halls") or None)
+        if keep_apart:
+            _meta = {}
+            for a in _canonical_papers(attendees):
+                _meta.setdefault(a["sid"], a)
+            _sw, _left = _keep_apart(placed, seat_map, _meta, keep_apart)
+            keep_apart_report["swaps"] += _sw
+            for _g in _left:
+                keep_apart_report["unresolved"].append({"date": str(_gdate0)[:10], "students": _g})
         for p in placed:
             if p["room"] != "UNASSIGNED":
                 room_free_at[(_gdate0, p["room"])] = max(room_free_at.get((_gdate0, p["room"]), 0), _gend)
@@ -2792,6 +2946,21 @@ def run(config: dict) -> dict:
 
     # 8) render
     out = config.get("out")
+    # final check of the keep-apart groups on the printed layout (after sections)
+    if keep_apart:
+        keep_apart_report["unresolved"] = []
+        for sess in sessions_layout:
+            room_of = {r["sid"]: rm["name"] for rm in sess["rooms"] for r in rm["rows"]}
+            for g in keep_apart:
+                rooms = defaultdict(list)
+                for sid in g:
+                    if sid in room_of:
+                        rooms[room_of[sid]].append(sid)
+                for rm_name, v in rooms.items():
+                    if len(v) > 1:
+                        keep_apart_report["unresolved"].append({"date": sess["date"], "slot": sess["slot"], "room": rm_name, "students": v})
+        print(f"[admit] keep-apart: {keep_apart_report['groups']} group(s), {keep_apart_report['swaps']} swap(s), "
+              f"{len(keep_apart_report['unresolved'])} still sharing a room", file=sys.stderr)
     if not out:
         outdir = HERE / "output"; outdir.mkdir(exist_ok=True)
         out = str(outdir / f"AdmitCards_{exam_type}_{int(datetime.now().timestamp())}.pdf")
@@ -2831,6 +3000,14 @@ def run(config: dict) -> dict:
           f"{' (from faculty settings)' if config.get('invigilator_pool') is not None else ''}"
           f"{f', {len(_blocked)} blocked' if _blocked else ''}", file=sys.stderr)
     render_identification_sheets(sessions_layout, meta, code_title, out_idsheets)
+    # …and the same sheets as one PDF per course, zipped in a folder (automatic)
+    out_idsheets_zip = config.get("out_idsheets_zip") or (out.rsplit(".", 1)[0] + "_IdentificationSheets_ByCourse.zip")
+    try:
+        _nz = render_idsheets_zip(sessions_layout, meta, code_title, out_idsheets_zip)
+        print(f"[admit] identification sheets by course: {_nz} file(s) zipped", file=sys.stderr)
+    except Exception as _e:
+        print(f"[admit] course-wise ID sheet ZIP skipped: {_e}", file=sys.stderr)
+        out_idsheets_zip = None
     _roster = []
     _all_ct = build_all_course_teachers(config, teacher_map)
     # Skip invigilators already on duty in another cohort's roster at the same
@@ -2924,6 +3101,8 @@ def run(config: dict) -> dict:
         "file": out,
         "seating_file": out_seating,
         "idsheets_file": out_idsheets,
+        "idsheets_zip_file": out_idsheets_zip,
+        "keep_apart": keep_apart_report,
         "invig_file": out_invig,
         "invigilators_by_session": invig_by_session,
         "invigilator_day_load": invig_day_load,

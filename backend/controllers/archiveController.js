@@ -11,6 +11,7 @@ const GeneratedFile = require('../models/GeneratedFile');
 const { OUTPUT_DIR } = require('../utils/pythonRunner');
 const ExamArchive = require('../models/ExamArchive');
 const examArchive = require('../utils/examArchive');
+const { ensureLocal } = require('../utils/fileStore');
 
 const KIND_FOLDER = {
   datesheet: 'Date Sheets',
@@ -25,6 +26,16 @@ function subFolder(filename) {
   if (/Invigilation/i.test(filename)) return 'Invigilation Roster';
   if (/_Report\./i.test(filename)) return 'Analysis Reports';
   return '';
+}
+
+// Records archived before terms were named have no archivedTerm; they are listed
+// under "Previous Semester", so that label must match them when opened/downloaded.
+const UNNAMED_TERM = 'Previous Semester';
+function termFilter(term) {
+  if (term === UNNAMED_TERM) {
+    return { archived: true, $or: [{ archivedTerm: { $exists: false } }, { archivedTerm: null }, { archivedTerm: '' }, { archivedTerm: UNNAMED_TERM }] };
+  }
+  return { archived: true, archivedTerm: term };
 }
 
 // GET /api/archive/terms → one entry per archived term (folder card).
@@ -42,7 +53,7 @@ exports.terms = async (_req, res) => {
       { $sort: { latest: -1 } },
     ]);
     res.json({ terms: agg.map((t) => ({
-      term: t._id || 'Previous Semester', records: t.records, files: t.files,
+      term: t._id || UNNAMED_TERM, records: t.records, files: t.files,
       kinds: t.kinds, latest: t.latest,
     })) });
   } catch (e) {
@@ -56,7 +67,7 @@ exports.files = async (req, res) => {
   try {
     const term = String(req.query.term || '');
     if (!term) return res.status(400).json({ error: 'term is required.' });
-    const recs = await GeneratedFile.find({ archived: true, archivedTerm: term })
+    const recs = await GeneratedFile.find(termFilter(term))
       .sort({ createdAt: -1 }).lean();
     const folders = {};
     for (const r of recs) {
@@ -78,7 +89,7 @@ exports.download = async (req, res) => {
   try {
     const term = String(req.query.term || '');
     if (!term) return res.status(400).json({ error: 'term is required.' });
-    const recs = await GeneratedFile.find({ archived: true, archivedTerm: term }).lean();
+    const recs = await GeneratedFile.find(termFilter(term)).lean();
     const exams = await ExamArchive.find({ term }).sort({ startDate: 1 }).lean();
     if (!recs.length && !exams.length) return res.status(404).json({ error: 'No archived record for this term.' });
 
@@ -91,6 +102,8 @@ exports.download = async (req, res) => {
       for (const f of (r.files || [])) {
         if (!f.filename) continue;
         const src = path.join(OUTPUT_DIR, path.basename(f.filename));
+        // on a fresh server the file may only be in the GridFS mirror — fetch it first
+        if (!fs.existsSync(src)) await ensureLocal(path.basename(f.filename)).catch(() => false);
         if (!fs.existsSync(src)) continue;
         const sub = subFolder(f.filename);
         const zipFolder = `${term}/${folder}${sub ? '/' + sub : ''}`;

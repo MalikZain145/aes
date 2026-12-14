@@ -1,0 +1,129 @@
+/* ============================================================
+   Abasyn Scheduler — dark appearance
+   Turned on by <html data-theme="dark"> (Settings → Appearance,
+   or the moon button in the top bar). Same green + brass identity
+   on a deep green-black canvas.
+   ============================================================ */
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ink-900: #04110c;
+  --ink-800: #2a8a62;
+  --ink-700: #36a173;
+  --ink-600: #45b583;
+  --ink-500: #56c393;
+  --ink-400: #78d3aa;
+  --ink-300: #4c8a71;
+  --ink-200: #2b5545;
+  --ink-100: #1b3a2f;
+  --ink-50:  #142a22;
+
+  --brass-600: #e0b14e;
+  --brass-100: #2e2511;
+
+  --paper:     #0b1512;
+  --surface:   #111d18;
+  --surface-2: #16241e;
+  --line:      #24372f;
+  --line-soft: #1b2b24;
+
+  --text-strong: #eef5f1;
+  --text:        #d1ddd7;
+  --text-soft:   #a3b5ab;
+  --text-faint:  #76897f;
+  --on-dark:     #eaf4ee;
+  --on-dark-soft:#a7c4b6;
+
+  --ok: #4cc38a;   --ok-bg: #12301f;
+  --warn: #e3a94f; --warn-bg: #33250e;
+  --err: #f0806f;  --err-bg: #3a1815;
+  --info: #79b0f0; --info-bg: #132538;
+
+  --sh-xs: 0 1px 2px rgba(0, 0, 0, .35);
+  --sh-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px -6px rgba(0, 0, 0, .5);
+  --sh-md: 0 2px 4px rgba(0, 0, 0, .3), 0 14px 32px -10px rgba(0, 0, 0, .6);
+  --sh-lg: 0 4px 8px rgba(0, 0, 0, .3), 0 30px 70px -20px rgba(0, 0, 0, .75);
+  --sh-glow: 0 0 0 4px rgba(86, 195, 147, .18);
+}
+
+html[data-theme='dark'] body { background: var(--paper); color: var(--text); }
+
+/* shell */
+html[data-theme='dark'] .shell {
+  background:
+    radial-gradient(1100px 520px at 100% -10%, rgba(86, 195, 147, .07), transparent 60%),
+    radial-gradient(900px 420px at -10% 110%, rgba(200, 150, 47, .05), transparent 60%),
+    var(--paper);
+}
+html[data-theme='dark'] .sb { background: linear-gradient(180deg, #0c2219 0%, #08170f 60%, #06120c 100%); border-right-color: var(--line); }
+html[data-theme='dark'] .tb { background: rgba(11, 21, 18, .72); }
+html[data-theme='dark'] .tb.is-scrolled { background: rgba(14, 25, 21, .88); box-shadow: 0 8px 28px -14px rgba(0, 0, 0, .7); }
+html[data-theme='dark'] .tb-nav-btn.open { background: var(--ink-100); color: var(--ink-500); }
+html[data-theme='dark'] .tb-badge { border-color: var(--paper); }
+html[data-theme='dark'] .mega-footer { background: linear-gradient(100deg, #0f3326, #12402f 60%, #165039); }
+html[data-theme='dark'] .mega-item:hover .mega-item-ic,
+html[data-theme='dark'] .mega-item.active .mega-item-ic { background: var(--ink-700); color: #04110c; }
+html[data-theme='dark'] .cal-cell.today { background: var(--ink-700); color: #04110c; }
+html[data-theme='dark'] .tb-avatar { color: #04110c; background: linear-gradient(135deg, var(--ink-500), var(--ink-700)); }
+html[data-theme='dark'] .sb-link[data-tip]:hover::after,
+html[data-theme='dark'] .sb-user-btn[data-tip]:hover::after { background: #22342c; }
+
+/* buttons */
+html[data-theme='dark'] body .btn-primary {
+  color: #04110c;
+  background: linear-gradient(180deg, var(--ink-500), var(--ink-700));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .18) inset, 0 8px 20px -10px rgba(86, 195, 147, .55);
+}
+html[data-theme='dark'] body .btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, var(--ink-400), var(--ink-600)); }
+html[data-theme='dark'] body .btn-ghost { background: var(--surface-2); color: var(--text-strong); border-color: var(--line); }
+html[data-theme='dark'] body .btn-ghost:hover:not(:disabled) { background: var(--ink-50); color: var(--ink-500); border-color: var(--ink-300); }
+html[data-theme='dark'] body .btn-danger { background: transparent; border-color: #5a2a24; }
+
+/* tables, inputs, modals */
+html[data-theme='dark'] body .data-table thead th { background: linear-gradient(180deg, #17261f, #14221c); color: var(--text-soft); }
+html[data-theme='dark'] body .data-table tbody tr:hover { background: var(--ink-50); }
+html[data-theme='dark'] body .input,
+html[data-theme='dark'] body .select,
+html[data-theme='dark'] body .toolbar-select,
+html[data-theme='dark'] body .toolbar-search input {
+  background-color: var(--surface-2); color: var(--text-strong); border-color: var(--line);
+}
+html[data-theme='dark'] input::placeholder, html[data-theme='dark'] textarea::placeholder { color: var(--text-faint); }
+html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator { filter: invert(.85); }
+html[data-theme='dark'] body .modal-card { border-color: var(--line); background: var(--surface); }
+html[data-theme='dark'] body .modal-head { background: linear-gradient(180deg, var(--surface-2), var(--surface)); }
+html[data-theme='dark'] body .modal-backdrop { background: rgba(0, 0, 0, .6); }
+html[data-theme='dark'] body .toast { background: var(--surface-2); }
+html[data-theme='dark'] body .skeleton { background: linear-gradient(90deg, var(--surface-2) 25%, var(--line) 37%, var(--surface-2) 63%); background-size: 400% 100%; }
+html[data-theme='dark'] body ::-webkit-scrollbar-thumb { background: #2c4238; background-clip: padding-box; }
+html[data-theme='dark'] body ::selection { background: var(--ink-200); color: #fff; }
+html[data-theme='dark'] .rsp-x, html[data-theme='dark'] .table-wrap, html[data-theme='dark'] .data-scroll,
+html[data-theme='dark'] .dash-table-wrap, html[data-theme='dark'] .vw-tablewrap, html[data-theme='dark'] .dsp-tablewrap { background: none; }
+html[data-theme='dark'] .sx-arrow, html[data-theme='dark'] .sx-arrow:hover { background: var(--surface-2); color: var(--text-strong); }
+html[data-theme='dark'] .sw { background: var(--line); }
+
+/* inline light backgrounds used by a few pages */
+html[data-theme='dark'] [style*='background: #fff'], html[data-theme='dark'] [style*='background:#fff'],
+html[data-theme='dark'] [style*='background: rgb(255, 255, 255)'], html[data-theme='dark'] [style*='background: white'] { background: var(--surface) !important; }
+html[data-theme='dark'] [style*='background: rgb(218, 250, 216)'] { background: var(--ok-bg) !important; }
+html[data-theme='dark'] [style*='background: rgb(255, 241, 204)'], html[data-theme='dark'] [style*='background: rgb(255, 243, 205)'] { background: var(--warn-bg) !important; }
+html[data-theme='dark'] [style*='background: rgb(226, 227, 229)'], html[data-theme='dark'] [style*='background: rgb(201, 201, 201)'] { background: var(--surface-2) !important; }
+html[data-theme='dark'] [style*='color: rgb(18, 38, 28)'], html[data-theme='dark'] [style*='color: rgb(15, 81, 50)'] { color: var(--text-strong) !important; }
+html[data-theme='dark'] [style*='background: var(--surface-2,'] { background: var(--surface-2) !important; }
+
+/* Office of Student Affairs keeps its navy identity, on dark surfaces */
+html[data-theme='dark'] .sa-stat, html[data-theme='dark'] .sa-card, html[data-theme='dark'] .sa-tablewrap,
+html[data-theme='dark'] .sa-vcard, html[data-theme='dark'] .sa-modal-box, html[data-theme='dark'] .sa-inp,
+html[data-theme='dark'] .sa-btn.ghost { background: var(--surface); color: var(--text); border-color: var(--line); }
+html[data-theme='dark'] .sa-col.on { background: var(--ink-50); }
+
+/* login + boot */
+html[data-theme='dark'] .wordmark, html[data-theme='dark'] .login-card { color: var(--text); }
+html[data-theme='dark'] .login-aside {
+  background:
+    radial-gradient(900px 500px at 15% 20%, rgba(200, 150, 47, .10), transparent),
+    linear-gradient(160deg, #04110c, #0b2a1f 60%, #0f3a2b);
+}
+html[data-theme='dark'] .sx.sx-r::after { background: linear-gradient(270deg, rgba(17, 29, 24, .95), rgba(17, 29, 24, 0)); }
+html[data-theme='dark'] .sx.sx-l::before { background: linear-gradient(90deg, rgba(17, 29, 24, .95), rgba(17, 29, 24, 0)); }

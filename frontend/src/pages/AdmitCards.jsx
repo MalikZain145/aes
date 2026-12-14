@@ -375,8 +375,9 @@ export default function AdmitCards() {
               <span>Use labs as exam venues too (in addition to theory rooms)</span>
             </label>
 
-            <RoomPicker rooms={roomList} mode={roomMode} setMode={setRoomMode} picked={roomPicked} setPicked={setRoomPicked} />
+            <RoomPicker rooms={roomList} mode={roomMode} setMode={setRoomMode} picked={roomPicked} setPicked={setRoomPicked} req={mainSeatReq} />
             {roomMode === 'selective' && <SeatRequirement req={mainSeatReq} loading={mainSeatLoading} onAddRooms={(list) => setRoomPicked(list)} />}
+            {role === 'admin' && <KeepApartPanel />}
 
             {!canGenerate && (
               <div className="ac-gate" style={{ margin: '10px 0', padding: '10px 12px', borderRadius: 10, background: 'var(--warn-bg, #fff4e5)', color: 'var(--warn-fg, #8a5a00)', fontSize: 13, border: '1px solid var(--border)' }}>
@@ -645,36 +646,73 @@ export default function AdmitCards() {
 // the admin or Finance — opens with the same rooms.
 // examCapacity IS the number of exam seats (the seating engine uses it as is)
 const roomSeats = (r) => (r.examCapacity || r.capacity || 0);
-function RoomPicker({ rooms, mode, setMode, picked, setPicked, need }) {
+export function RoomPicker({ rooms, mode, setMode, picked, setPicked, req, note }) {
   const total = rooms.filter((r) => picked.includes(r.name)).reduce((n, r) => n + roomSeats(r), 0);
   const allSeats = rooms.reduce((n, r) => n + roomSeats(r), 0);
   const toggle = (n) => setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]));
+  // seats the busiest sitting needs (2 per bench) — from the live seat check
+  const sittings = (req && !req.unknown && req.sittings) || [];
+  const need = sittings.reduce((m, s) => Math.max(m, (s.benchesNeeded || 0) * 2), 0);
+  const okAll = !!(req && !req.unknown && req.ok);
+  const pct = need ? Math.min(100, Math.round((total / need) * 100)) : 0;
+  const full = okAll && picked.length > 0;
+  // fewest rooms: largest first until the busiest sitting is covered (the server
+  // check then confirms every sitting; if still short it offers the missing rooms)
+  const autoPick = () => {
+    if (!need) return;
+    const out = []; let acc = 0;
+    for (const r of [...rooms].sort((x, y) => roomSeats(y) - roomSeats(x))) {
+      if (acc >= need) break;
+      out.push(r.name); acc += roomSeats(r);
+    }
+    setPicked(out);
+  };
   return (
     <div style={{ marginTop: 12 }}>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Exam rooms</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" className={`ds-seg-btn sm ${mode === 'all' ? 'active' : ''}`} onClick={() => setMode('all')}>Use all rooms ({rooms.length} · {allSeats} seats)</button>
-        <button type="button" className={`ds-seg-btn sm ${mode === 'selective' ? 'active' : ''}`} onClick={() => setMode('selective')}>Selective rooms</button>
+        <button type="button" className={`ds-seg-btn sm ${mode === 'selective' ? 'active' : ''}`} onClick={() => setMode('selective')}>Select rooms</button>
       </div>
       {mode === 'selective' && (
-        <>
-          <div style={{ fontSize: 12.5, margin: '8px 0 4px', color: 'var(--muted)' }}>
-            {picked.length ? <><b style={{ color: 'var(--text)' }}>{picked.length}</b> room(s) ticked · <b style={{ color: 'var(--text)' }}>{total}</b> exam seats</> : 'Tick the rooms to use'}
-            {need ? <> · busiest sitting needs about <b style={{ color: total && total < need ? '#b42318' : 'var(--text)' }}>{need}</b> seats</> : null}
-            {picked.length > 0 && <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 8, padding: '0 6px' }} onClick={() => setPicked([])}>Clear</button>}
-            {picked.length < rooms.length && <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 4, padding: '0 6px' }} onClick={() => setPicked(rooms.map((r) => r.name))}>Tick all</button>}
+        <div style={{ marginTop: 10, border: `1px solid ${full ? 'var(--ok, #0f5132)' : 'var(--line, #ddd)'}`, background: full ? 'var(--ok-bg, #e7f3ec)' : 'transparent', borderRadius: 12, padding: '10px 12px', transition: 'background .25s, border-color .25s' }}>
+          {need > 0 && (
+            <div style={{ marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}>
+                <span>
+                  {sittings.length} sitting(s) · the busiest needs <b>{need}</b> seats · picked <b>{total}</b> seats in <b>{picked.length}</b> room(s)
+                </span>
+                <span style={{ fontWeight: 800, color: full ? 'var(--ok, #0f5132)' : 'var(--warn, #8a5a00)' }}>
+                  {full ? '✓ Enough rooms — you can generate' : total >= need ? 'Checking every sitting…' : `${need - total} more seats needed`}
+                </span>
+              </div>
+              <div style={{ height: 8, borderRadius: 99, background: 'var(--surface-2, #eef2f0)', overflow: 'hidden', marginTop: 6 }}>
+                <div style={{ width: `${pct}%`, height: '100%', borderRadius: 99, background: full ? 'var(--ok, #198754)' : 'var(--brass-500, #c9a227)', transition: 'width .3s, background .3s' }} />
+              </div>
+            </div>
+          )}
+          <div style={{ fontSize: 12, margin: '0 0 6px', color: 'var(--muted)', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>{note || 'Tick rooms (more is fine — the system seats each sitting in the fewest rooms that hold it).'}</span>
+            {need > 0 && <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 8px' }} onClick={autoPick}>Pick fewest rooms</button>}
+            {picked.length > 0 && <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 6px' }} onClick={() => setPicked([])}>Clear</button>}
+            {picked.length < rooms.length && <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 6px' }} onClick={() => setPicked(rooms.map((r) => r.name))}>Tick all</button>}
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 200, overflow: 'auto' }}>
-            {rooms.map((r) => (
-              <label key={r._id || r.name} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, padding: '4px 8px', borderRadius: 8, cursor: 'pointer',
-                border: `1px solid ${picked.includes(r.name) ? '#0f5132' : 'var(--border,#ddd)'}`, background: picked.includes(r.name) ? '#e7f3ec' : 'transparent' }}>
-                <input type="checkbox" checked={picked.includes(r.name)} onChange={() => toggle(r.name)} />
-                {r.name} <span style={{ color: 'var(--muted)' }}>({roomSeats(r)})</span>
-              </label>
-            ))}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 220, overflow: 'auto' }}>
+            {rooms.map((r) => {
+              const on = picked.includes(r.name);
+              return (
+                <label key={r._id || r.name} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, padding: '5px 9px', borderRadius: 9, cursor: 'pointer',
+                  border: `1px solid ${on ? (full ? 'var(--ok, #0f5132)' : 'var(--ink-500, #198754)') : 'var(--line, #ddd)'}`,
+                  background: on ? (full ? 'var(--ok, #198754)' : 'var(--ink-50, #e7f3ec)') : 'transparent',
+                  color: on && full ? '#fff' : 'inherit', transition: 'background .2s, color .2s' }}>
+                  <input type="checkbox" checked={on} onChange={() => toggle(r.name)} style={{ accentColor: 'var(--ok, #198754)' }} />
+                  {r.name} <span style={{ opacity: 0.7 }}>({roomSeats(r)})</span>
+                </label>
+              );
+            })}
             {!rooms.length && <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>No rooms found under Rooms &amp; Labs.</span>}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -837,7 +875,7 @@ function SpecialExamPanel({ datesheets: sheets, campusLine, includeLabs, onDone 
       <select className="input" value={dsId} onChange={(e) => setDsId(e.target.value)} style={{ maxWidth: 560 }}>
         {datesheets.map((d) => <option key={d._id} value={d._id}>{(d.meta?.heading || d.title).replace(/ — B\.Tech$/, '')}{d.parts.length ? ` · ${d.parts.join(' + ')} sheets` : ''}{d.meta?.students ? ` · ${d.meta.students} students` : ''}</option>)}
       </select>
-      <RoomPicker rooms={rooms} mode={roomMode} setMode={setRoomMode} picked={picked} setPicked={setPicked} />
+      <RoomPicker rooms={rooms} mode={roomMode} setMode={setRoomMode} picked={picked} setPicked={setPicked} req={roomMode === 'selective' ? seatReq : null} />
       <SeatRequirement req={seatReq} loading={seatLoading} onAddRooms={(list) => { setRoomMode('selective'); setPicked(list); }} />
       <div style={{ marginTop: 12, fontSize: 12.5 }}>
         <b>Registration file</b> <span style={{ color: 'var(--muted)' }}>(optional — only if asked: the file used when this datesheet was imported)</span>
@@ -849,6 +887,66 @@ function SpecialExamPanel({ datesheets: sheets, campusLine, includeLabs, onDone 
         </button>
         {ds && <span style={{ fontSize: 12, color: 'var(--muted)' }}>{ds.meta?.startDate} → {ds.meta?.endDate} · {ds.summary?.papers} papers</span>}
       </div>
+    </div>
+  );
+}
+
+/* Exam Office "keep apart" groups: students of one group are never seated in the same
+   room of a sitting (admit cards + exam engine). Exam Cell only; every change is logged. */
+function KeepApartPanel() {
+  const toast = useToast();
+  const [groups, setGroups] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [students, setStudents] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api.get('/seating-rules').then((r) => setGroups(r.data.groups || [])).catch(() => setGroups([]));
+  useEffect(() => { load(); }, []);
+  const add = async () => {
+    setBusy(true);
+    try {
+      await api.post('/seating-rules', { students, reason });
+      toast.success('Keep-apart group saved — applied from the next seating.');
+      setStudents(''); setReason(''); load();
+    } catch (err) { toast.error(errMsg(err, 'Could not save.')); }
+    finally { setBusy(false); }
+  };
+  const remove = async (g) => {
+    try { await api.delete(`/seating-rules/${g.id}`); toast.success('Group removed.'); load(); }
+    catch (err) { toast.error(errMsg(err, 'Could not remove.')); }
+  };
+  const n = groups ? groups.length : 0;
+  return (
+    <div style={{ marginTop: 12, border: '1px solid var(--line, #ddd)', borderRadius: 12, padding: '10px 12px' }}>
+      <button type="button" onClick={() => setOpen((o) => !o)} style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, width: '100%', fontSize: 13, fontWeight: 700 }}>
+        <span style={{ flex: 1 }}>Keep apart (Exam Office) {n ? <span style={{ fontWeight: 600, color: 'var(--muted)' }}>· {n} group(s)</span> : null}</span>
+        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{open ? 'Hide' : 'Manage'}</span>
+      </button>
+      {open && (
+        <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+            Students in one group are always seated in <b>different rooms</b> of a sitting (only when they write at the same time). Use it for cases reported by invigilators. Every change is logged.
+          </div>
+          {(groups || []).map((g) => (
+            <div key={g.id} style={{ border: '1px solid var(--line, #ddd)', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {g.members.map((m) => (
+                    <span key={m.sid} style={{ padding: '2px 8px', borderRadius: 99, background: 'var(--surface-2, #eef2f0)' }}><b>{m.sid}</b>{m.name ? ` · ${m.name}` : ''}</span>
+                  ))}
+                </div>
+                <div style={{ marginTop: 4, color: 'var(--muted)' }}>{g.reason} · added by {g.addedBy} on {new Date(g.addedAt).toLocaleDateString()}</div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(g)}>Remove</button>
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input className="input" style={{ flex: '1 1 220px' }} value={students} onChange={(e) => setStudents(e.target.value)} placeholder="Registration numbers, e.g. 10231, 10244, 10310" />
+            <input className="input" style={{ flex: '2 1 260px' }} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Reason (e.g. reported for copying in mids)" />
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={add}>Add group</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

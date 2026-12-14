@@ -3,13 +3,14 @@ import {
   UserCheck, ShieldCheck, ClipboardList, CheckCircle2, CornerUpLeft, Loader2,
   ChevronDown, ChevronRight, Inbox, RefreshCw, Clock, History, FileText,
   BookOpen, CalendarDays, Save, Download, Users, Circle, XCircle, Lock,
-  CalendarRange, Radio,
+  CalendarRange, Radio, Award,
 } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { PageHeader, EmptyState } from '../components/ui';
 import FancySelect from '../components/FancySelect';
 import ScrollX from '../components/ScrollX';
+import FacultyGrades from './grades/FacultyGrades';
 
 const todayStr = () => {
   const d = new Date(); const p = (n) => String(n).padStart(2, '0');
@@ -38,7 +39,7 @@ export default function FacultyPortal() {
   if (loading) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-faint)' }}><Loader2 size={22} className="spin" /> Loading…</div>;
 
   const roleNote = me
-    ? [me.isAdvisor && `Advisor for ${me.advisorBatches.length} batch(es)`, me.isHod && `HoD for ${me.hodDepts.join(', ')}`].filter(Boolean).join(' · ') || 'Mark class attendance and review any forms routed to you.'
+    ? [me.isAdvisor && `Advisor for ${me.advisorBatches.length} batch(es)`, me.isHod && `HoD for ${me.hodDepts.join(', ')}`].filter(Boolean).join(' · ') || 'Mark attendance, enter marks and post assignments for the classes you teach.'
     : '';
 
   return (
@@ -52,6 +53,7 @@ export default function FacultyPortal() {
 
       <div className="seg" style={{ display: 'inline-flex', gap: 4, background: 'var(--surface-2,#eef2f0)', padding: 4, borderRadius: 12, marginBottom: 18, flexWrap: 'wrap' }}>
         <TabBtn active={tab === 'attendance'} onClick={() => setTab('attendance')} icon={UserCheck} label="Attendance" />
+        <TabBtn active={tab === 'grades'} onClick={() => setTab('grades')} icon={Award} label="Marks & Assignments" />
         <TabBtn active={tab === 'timetable'} onClick={() => setTab('timetable')} icon={CalendarRange} label="My Timetable" />
         {me?.isAdvisor && <TabBtn active={tab === 'advisor'} onClick={() => setTab('advisor')} icon={ClipboardList} label="Advisor queue" count={data.pendingAdvisor.length} />}
         {me?.isHod && <TabBtn active={tab === 'hod'} onClick={() => setTab('hod')} icon={ShieldCheck} label="HoD queue" count={data.pendingHod.length} />}
@@ -59,6 +61,7 @@ export default function FacultyPortal() {
       </div>
 
       {tab === 'attendance' && <AttendanceTab toast={toast} />}
+      {tab === 'grades' && <FacultyGrades toast={toast} />}
       {tab === 'timetable' && <FacultyTimetableTab toast={toast} />}
       {tab === 'advisor' && <FormList forms={data.pendingAdvisor} stage="advisor" toast={toast} reload={load} empty="No forms are waiting for your advisor approval." />}
       {tab === 'hod' && <FormList forms={data.pendingHod} stage="hod" toast={toast} reload={load} empty="No forms are waiting for your HoD approval." />}
