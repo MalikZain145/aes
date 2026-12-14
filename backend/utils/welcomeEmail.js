@@ -11,6 +11,13 @@ const ROLE = {
     lead: 'Your Exam Cell account is ready. You can now plan and run examinations from one place.',
     points: ['Generate and publish class timetables and exam date sheets', 'Run the one-click Exam Engine and review the audit', 'Manage courses, faculty, rooms and registrations', 'Message faculty, send announcements and handle reported chats'],
   },
+  // a FACULTY member who is given Exam Cell access (same account, two sign-in doors)
+  examcell: {
+    label: 'Exam Cell',
+    lead: 'You now also have Exam Cell access in Abasyn Scheduler. Use your SAME faculty username and password: the faculty sign-in page (/login) opens your Faculty Portal, and the staff sign-in page (/admin) opens the Exam Cell.',
+    points: ['Faculty Portal (/login): your timetable, attendance, marks and class groups — as before', 'Exam Cell (/admin): timetables, date sheets, the Exam Engine, admit cards and registrations', 'Sign out and use the other sign-in page to switch'],
+    subject: 'Exam Cell access — Abasyn Scheduler',
+  },
   faculty: {
     label: 'Faculty',
     lead: 'Your faculty account is ready.',
@@ -43,7 +50,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': 
 function buildWelcome({ name, role, designation, username, tempPassword, loginUrl }) {
   const r = ROLE[role] || ROLE.admin;
   const who = designation ? `${esc(designation)}` : r.label;
-  const subject = `Welcome to Abasyn Scheduler${designation ? ` — ${designation}` : ''}`;
+  const subject = r.subject ? `${r.subject}${designation ? ` — ${designation}` : ''}` : `Welcome to Abasyn Scheduler${designation ? ` — ${designation}` : ''}`;
   const html = `<!doctype html><html><body style="margin:0;background:#f3f6f4;font-family:Segoe UI,Arial,sans-serif;color:#13261c">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f4;padding:28px 12px"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #dfe8e2">

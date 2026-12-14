@@ -7,9 +7,11 @@ const { forgetUser } = require('../middleware/auth');
 const MAX_FAILED = 5;                    // wrong passwords before the account is locked
 const LOCK_MINUTES = 15;                 // lock duration
 
-function signToken(user) {
+// `as` = 'admin' when a faculty member with Exam Cell access signed in at /admin.
+function signToken(user, as) {
+  const extra = as === 'admin' && user.role === 'faculty' ? { as: 'admin' } : {};
   return jwt.sign(
-    { id: user._id.toString(), username: user.username, role: user.role, tv: user.tokenVersion || 0 },
+    { id: user._id.toString(), username: user.username, role: user.role, tv: user.tokenVersion || 0, ...extra },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES || '12h', algorithm: 'HS256' }
   );
@@ -22,6 +24,9 @@ const PORTAL_ROLES = {
   campus: ['student', 'faculty'],
   staff: ['admin', 'finance', 'affairs'],
 };
+
+// 'admin' when this session is a faculty member working as the Exam Cell.
+const sessionAs = (req) => (req.user && req.user.role === 'admin' && req.user.homeRole === 'faculty' ? 'admin' : undefined);
 
 // Same response for "no such user" and "wrong password" so usernames can't be probed.
 const BAD_LOGIN = 'Incorrect username or password.';
@@ -97,7 +102,9 @@ exports.login = async (req, res) => {
   // Right password, wrong door → no session, and the SAME answer as a wrong
   // password, so the page never reveals that the account exists or where it signs in.
   const allowed = PORTAL_ROLES[portal];
-  if (allowed && !allowed.includes(user.role)) {
+  // Faculty with Exam Cell access: /login → Faculty Portal, /admin → Exam Cell.
+  const examMode = portal === 'staff' && user.role === 'faculty' && !!user.examCell;
+  if (allowed && !allowed.includes(user.role) && !examMode) {
     await logActivity('auth.wrong-portal', `${user.username} (${user.role}) tried the ${portal} sign-in page`, 'warning');
     await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
     return res.status(401).json({ error: BAD_LOGIN });
@@ -112,18 +119,21 @@ exports.login = async (req, res) => {
   user.lastLogin = new Date();
   await user.save();
   forgetUser(user._id);
-  await logActivity('auth.login', `${user.name || user.username} (${user.role}) signed in`, 'success');
+  const as = examMode ? 'admin' : undefined;
+  await logActivity('auth.login', `${user.name || user.username} (${examMode ? 'faculty → Exam Cell' : user.role}) signed in`, 'success');
 
-  const token = signToken(user);
+  const token = signToken(user, as);
+  const pub = user.toPublic(as);
   // `admin` key kept for backward-compatibility with the existing frontend.
-  res.json({ token, role: user.role, mustChangePassword: !!user.mustChangePassword, user: user.toPublic(), admin: user.toPublic() });
+  res.json({ token, role: pub.role, mustChangePassword: !!user.mustChangePassword, user: pub, admin: pub });
 };
 
 // GET /api/auth/me
 exports.me = async (req, res) => {
   const user = await User.findById(req.user.id).select('-passwordHash');
   if (!user) return res.status(404).json({ error: 'Account not found.' });
-  res.json({ user: user.toPublic(), admin: user.toPublic() });
+  const pub = user.toPublic(sessionAs(req));
+  res.json({ user: pub, admin: pub });
 };
 
 // PATCH /api/auth/me  — user edits their own display name
@@ -136,7 +146,8 @@ exports.updateProfile = async (req, res) => {
   user.name = name;
   await user.save();
   await logActivity('auth.profile', `Profile name updated to "${name}"`, 'info');
-  res.json({ user: user.toPublic(), admin: user.toPublic() });
+  const pub = user.toPublic(sessionAs(req));
+  res.json({ user: pub, admin: pub });
 };
 
 // POST /api/auth/change-password  { currentPassword?, newPassword, confirmPassword }
@@ -171,7 +182,8 @@ exports.changePassword = async (req, res) => {
   await user.save();
   forgetUser(user._id);
   await logActivity('auth.password', `${user.username} (${user.role}) set a new password`, 'info');
-  res.json({ ok: true, token: signToken(user), user: user.toPublic(), admin: user.toPublic() });
+  const as = sessionAs(req);
+  res.json({ ok: true, token: signToken(user, as), user: user.toPublic(as), admin: user.toPublic(as) });
 };
 
 // POST /api/auth/logout-all — sign this account out on every device

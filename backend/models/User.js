@@ -28,6 +28,11 @@ const userSchema = new mongoose.Schema(
     department: { type: String, default: '' },
     // Exam Cell staff: designation shown in the app and in emails (e.g. Deputy Controller Examination)
     designation: { type: String, default: '', trim: true },
+    // A FACULTY member who also works in the Exam Cell (e.g. a teacher who is the Deputy
+    // Controller). Signing in at /login opens the Faculty Portal; signing in at /admin with
+    // the SAME username and password opens the Exam Cell. Granted by the main Controller.
+    examCell: { type: Boolean, default: false },
+    examCellTitle: { type: String, default: '', trim: true },
     batch: { type: String, default: '' },
     degree: { type: String, default: '' },
 
@@ -66,10 +71,15 @@ userSchema.methods.verifyPassword = function (plain) {
 };
 
 /** Safe public projection (never leak the hash). */
-userSchema.methods.toPublic = function () {
+// `as` = the role of THIS session. A faculty member with Exam Cell access who signed
+// in at /admin gets as='admin': the app shows the Exam Cell, titled with examCellTitle.
+userSchema.methods.toPublic = function (as) {
+  const examMode = as === 'admin' && this.role === 'faculty' && !!this.examCell;
   return {
     id: this._id,
-    role: this.role,
+    role: examMode ? 'admin' : this.role,
+    homeRole: this.role,
+    examCell: this.role === 'faculty' && !!this.examCell,
     username: this.username,
     name: this.name || this.username,
     displayName: this.name || this.username,   // back-compat with the old admin shape
@@ -79,7 +89,7 @@ userSchema.methods.toPublic = function () {
     department: this.department,
     batch: this.batch,
     degree: this.degree,
-    designation: this.designation,
+    designation: examMode ? (this.examCellTitle || 'Exam Cell') : this.designation,
     mustChangePassword: this.mustChangePassword,
   };
 };

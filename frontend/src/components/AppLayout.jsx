@@ -5,6 +5,7 @@ import {
   Menu, X, Bell, CalendarDays, LogOut, ChevronDown, ChevronRight, PanelLeftClose,
   PanelLeft, User as UserIcon, KeyRound, CheckCheck, ChevronLeft, Loader2, Settings,
   Sun, Moon, ChevronsUpDown, Check, Sparkles,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { APP_VERSION } from '../version';
 import { useAuth } from '../context/AuthContext';
@@ -79,6 +80,13 @@ export default function AppLayout() {
   const toast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  // Faculty with Exam Cell access: one account, two doors (/login → Faculty, /admin → Exam Cell).
+  const switchDoor = () => {
+    const to = admin?.role === 'admin' ? 'campus' : 'staff';
+    logout();
+    localStorage.setItem('abasyn_portal', to);
+    navigate(to === 'staff' ? '/admin' : '/login', { replace: true });
+  };
   const outlet = useOutlet();
   const isAdmin = admin?.role === 'admin';
   const navItems = SIDEBAR_BY_ROLE[admin?.role] || SIDEBAR;
@@ -499,6 +507,11 @@ export default function AppLayout() {
                     </div>
                     <button className="pop-row" onClick={openEdit}><UserIcon size={16} /> Edit profile name</button>
                     <button className="pop-row" onClick={openSettings}><Settings size={16} /> Settings</button>
+                    {admin?.examCell && (
+                      <button className="pop-row" onClick={switchDoor} title="Signs you out here; sign in again with the same username and password">
+                        <ArrowLeftRight size={16} /> {admin?.role === 'admin' ? 'Switch to Faculty Portal' : 'Switch to Exam Cell'}
+                      </button>
+                    )}
                     <div className="pop-divider" />
                     <button className="pop-row pop-row-danger" onClick={logout}><LogOut size={16} /> Sign out</button>
                   </motion.div>

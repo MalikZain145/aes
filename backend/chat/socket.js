@@ -20,10 +20,13 @@ function init(server) {
     try {
       const token = (socket.handshake.auth && socket.handshake.auth.token) || '';
       const p = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-      const u = await User.findById(p.id).select('role active tokenVersion name username').lean();
+      const u = await User.findById(p.id).select('role active tokenVersion name username examCell').lean();
       if (!u || u.active === false || (p.tv || 0) !== (u.tokenVersion || 0)) return next(new Error('unauthorised'));
       if (require('../utils/mainAccount').isMainAccount(u)) return next(new Error('messaging is off for this account'));
-      socket.data.user = { id: String(u._id), role: u.role, name: u.name || u.username };
+      if (p.as === 'admin' && !(u.role === 'faculty' && u.examCell)) return next(new Error('unauthorised'));
+      // a faculty member signed in to the Exam Cell (/admin) is the Exam Cell on chat too
+      const role = p.as === 'admin' ? 'admin' : u.role;
+      socket.data.user = { id: String(u._id), role, name: u.name || u.username };
       return next();
     } catch { return next(new Error('unauthorised')); }
   });

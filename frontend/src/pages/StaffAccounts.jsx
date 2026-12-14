@@ -3,9 +3,13 @@
  * creates the Exam Cell staff logins (Deputy Controller Examination, Assistant
  * Controller …). Staff have the same Exam Cell rights; the main account does not use
  * messaging. Each new account gets a temporary password and a welcome email.
+ *
+ * A FACULTY member can also be given Exam Cell access (e.g. a teacher who is the Deputy
+ * Controller): one account, two doors — /login opens the Faculty Portal, /admin opens
+ * the Exam Cell with the same username and password.
  */
 import { useEffect, useState } from 'react';
-import { UserPlus, Loader2, Mail, ShieldCheck, Copy, Power, RefreshCw, CheckCircle2, Info, KeyRound } from 'lucide-react';
+import { UserPlus, Loader2, Mail, ShieldCheck, Copy, Power, RefreshCw, CheckCircle2, Info, KeyRound, GraduationCap, Search, X } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { PageHeader, Modal, EmptyState } from '../components/ui';
@@ -145,6 +149,8 @@ export default function StaffAccounts() {
                 </ScrollX>
               )}
         </div>
+        {data && <FacultyExamCell isMain={isMain} list={data.faculty || []} reload={load} />}
+
         {!isMain && data && (
           <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>Only the main Controller account ({data.main}) can add or deactivate Exam Cell accounts.</div>
         )}
@@ -174,6 +180,131 @@ export default function StaffAccounts() {
           </div>
         )}
       </Modal>
+    </div>
+  );
+}
+
+// ── Faculty with Exam Cell access ──────────────────────────────────────────────
+// Same account for both jobs: /login → Faculty Portal, /admin → Exam Cell.
+function FacultyExamCell({ isMain, list, reload }) {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [title, setTitle] = useState(DESIGNATIONS[0]);
+  const [notify, setNotify] = useState(true);
+  const [busyId, setBusyId] = useState(null);
+
+  useEffect(() => {
+    if (!isMain || q.trim().length < 2) { setHits([]); return undefined; }
+    const t = setTimeout(() => {
+      setSearching(true);
+      api.get('/staff/faculty-search', { params: { q: q.trim() } })
+        .then((r) => setHits(r.data.items || []))
+        .catch(() => setHits([]))
+        .finally(() => setSearching(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q, isMain]);
+
+  const give = async (f) => {
+    if (!title.trim()) { toast.error('Enter the Exam Cell designation.'); return; }
+    setBusyId(f.id);
+    try {
+      const r = await api.patch(`/staff/faculty/${f.id}`, { examCell: true, examCellTitle: title.trim(), notify });
+      const m = r.data.email;
+      toast.success(`${f.name} now has Exam Cell access as ${title.trim()}.${m ? (m.sent ? ' Email sent.' : m.devMode ? ' (Email not set up — saved on the server.)' : ` Email failed: ${m.error || 'unknown error'}.`) : ''}`);
+      setQ(''); setHits([]); reload();
+    } catch (err) { toast.error(errMsg(err, 'Could not give access.')); }
+    finally { setBusyId(null); }
+  };
+  const remove = async (f) => {
+    setBusyId(f.id);
+    try {
+      await api.patch(`/staff/faculty/${f.id}`, { examCell: false });
+      toast.success(`Exam Cell access removed for ${f.name}. Their Faculty Portal is unchanged.`);
+      reload();
+    } catch (err) { toast.error(errMsg(err, 'Could not remove access.')); }
+    finally { setBusyId(null); }
+  };
+
+  return (
+    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div style={{ padding: '13px 16px', borderBottom: '1px solid var(--line)', display: 'flex', gap: 8, alignItems: 'center', fontWeight: 700 }}>
+        <GraduationCap size={17} style={{ color: 'var(--ink-600)' }} /> Faculty with Exam Cell access
+        <span style={{ marginLeft: 'auto', fontWeight: 500, fontSize: 12, color: 'var(--text-faint)' }}>{list.length}</span>
+      </div>
+      <div style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-soft)', display: 'flex', gap: 8, alignItems: 'flex-start', borderBottom: '1px solid var(--line)' }}>
+        <Info size={15} style={{ color: 'var(--info)', flex: 'none', marginTop: 2 }} />
+        <span>For a teacher who also works in the Exam Cell (e.g. the Deputy Controller Examination). They keep ONE account:
+          signing in at <b>/login</b> opens their Faculty Portal, signing in at <b>/admin</b> with the same username and password opens the Exam Cell.</span>
+      </div>
+
+      {isMain && (
+        <div style={{ padding: 16, display: 'grid', gap: 10, borderBottom: '1px solid var(--line)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <label><span style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Find the faculty member</span>
+              <div style={{ position: 'relative' }}>
+                <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)' }} />
+                <input className="input" style={{ paddingLeft: 30 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or email, e.g. Abdul Basit" />
+              </div></label>
+            <label><span style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Exam Cell designation</span>
+              <input className="input" list="designations-fac" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <datalist id="designations-fac">{DESIGNATIONS.map((d) => <option key={d} value={d} />)}</datalist></label>
+          </div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+            Email them how to sign in to the Exam Cell (no new password — they use their faculty password)
+          </label>
+          {searching && <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}><Loader2 size={13} className="spin" /> Searching…</div>}
+          {!searching && q.trim().length >= 2 && hits.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>No faculty account matches “{q.trim()}”.</div>}
+          {hits.length > 0 && (
+            <div style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
+              {hits.map((f) => (
+                <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: '1px solid var(--line)', fontSize: 13 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{f.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{[f.email || f.username, f.designation, f.department].filter(Boolean).join(' · ')}</div>
+                  </div>
+                  <div style={{ marginLeft: 'auto' }}>
+                    {f.examCell
+                      ? <span className="badge" style={{ background: 'var(--ok-bg)', color: 'var(--ok)' }}>Has access · {f.examCellTitle}</span>
+                      : <button className="btn btn-primary btn-sm" disabled={busyId === f.id} onClick={() => give(f)}>
+                          {busyId === f.id ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />} Give Exam Cell access</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {list.length === 0
+        ? <div style={{ padding: '18px 16px', fontSize: 13, color: 'var(--text-faint)' }}>No faculty member has Exam Cell access yet.</div>
+        : (
+          <ScrollX className="rsp-x">
+            <table className="data-table">
+              <thead><tr><th>Name</th><th>Exam Cell designation</th><th>Faculty designation</th><th>Email / username</th><th>Last sign-in</th>{isMain && <th />}</tr></thead>
+              <tbody>
+                {list.map((f) => (
+                  <tr key={f.id}>
+                    <td style={{ fontWeight: 600 }}>{f.name}{!f.active && <span className="badge" style={{ marginLeft: 6, background: 'var(--err-bg)', color: 'var(--err)' }}>Deactivated</span>}</td>
+                    <td>{f.examCellTitle || 'Exam Cell'}</td>
+                    <td>{f.designation || 'Faculty'}</td>
+                    <td>{f.email || f.username}</td>
+                    <td style={{ fontSize: 12, color: 'var(--text-faint)' }}>{f.lastLogin ? new Date(f.lastLogin).toLocaleString() : '—'}</td>
+                    {isMain && (
+                      <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                        <button className="btn btn-ghost btn-sm" disabled={busyId === f.id} title="Their Faculty Portal stays as it is" onClick={() => remove(f)}>
+                          {busyId === f.id ? <Loader2 size={13} className="spin" /> : <X size={13} />} Remove Exam Cell access</button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ScrollX>
+        )}
     </div>
   );
 }

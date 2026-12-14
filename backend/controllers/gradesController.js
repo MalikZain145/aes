@@ -37,6 +37,7 @@ async function currentTerm() {
 async function teacherNamesFor(req) {
   const u = await User.findById(req.user.id).lean();
   if (!u) return { user: null, names: [] };
+  u.role = req.user.role || u.role;   // a faculty member working as the Exam Cell acts as admin
   const names = new Set();
   if (u.name) names.add(u.name);
   if (u.teacherId) {

@@ -8,6 +8,11 @@
  *   POST   /api/staff                      { name, email, designation, sendWelcome }   (main only)
  *   PATCH  /api/staff/:id                  { name, designation, active }                (main only)
  *   POST   /api/staff/:id/welcome          new temporary password + welcome email        (main only)
+ *
+ * Faculty with Exam Cell access (a teacher who is also e.g. Deputy Controller): ONE account,
+ * two doors — /login opens the Faculty Portal, /admin opens the Exam Cell.
+ *   GET    /api/staff/faculty-search?q=    faculty accounts matching a name / email        (main only)
+ *   PATCH  /api/staff/faculty/:id          { examCell, examCellTitle, notify }              (main only)
  */
 const router = require('express').Router();
 const crypto = require('crypto');
@@ -47,9 +52,48 @@ async function mainOnly(req, res, next) {
   return res.status(403).json({ error: `Only the main Controller account (${MAIN_CONTROLLER_EMAIL}) can manage Exam Cell accounts.` });
 }
 
+const pubFaculty = (u) => ({
+  id: String(u._id), name: u.name || u.username, email: u.email || '', username: u.username,
+  department: u.department || '', designation: u.designation || '', examCell: !!u.examCell,
+  examCellTitle: u.examCellTitle || '', active: u.active !== false, lastLogin: u.lastLogin || null,
+});
+
 router.get('/', wrap(async (req, res) => {
   const list = await User.find({ role: 'admin' }).sort({ createdAt: 1 }).lean();
-  res.json({ isMain: isMainAccount(await me(req)), main: MAIN_CONTROLLER_EMAIL, smtp: isConfigured(), items: list.map(pub) });
+  const faculty = await User.find({ role: 'faculty', examCell: true }).sort({ name: 1 }).lean();
+  res.json({ isMain: isMainAccount(await me(req)), main: MAIN_CONTROLLER_EMAIL, smtp: isConfigured(), items: list.map(pub), faculty: faculty.map(pubFaculty) });
+}));
+
+// GET /api/staff/faculty-search?q=  — pick the faculty member to give Exam Cell access
+router.get('/faculty-search', mainOnly, wrap(async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  if (q.length < 2) return res.json({ items: [] });
+  const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const list = await User.find({ role: 'faculty', $or: [{ name: rx }, { email: rx }, { username: rx }] })
+    .sort({ name: 1 }).limit(12).lean();
+  res.json({ items: list.map(pubFaculty) });
+}));
+
+// PATCH /api/staff/faculty/:id  { examCell, examCellTitle, notify }
+router.patch('/faculty/:id', mainOnly, wrap(async (req, res) => {
+  const u = await User.findById(req.params.id);
+  if (!u || u.role !== 'faculty') return res.status(404).json({ error: 'Faculty account not found.' });
+  const before = !!u.examCell;
+  if (req.body?.examCellTitle !== undefined) u.examCellTitle = String(req.body.examCellTitle).trim().slice(0, 80);
+  if (req.body?.examCell !== undefined) u.examCell = !!req.body.examCell;
+  if (u.examCell && !u.examCellTitle) return res.status(400).json({ error: 'Enter the Exam Cell designation (e.g. Deputy Controller Examination).' });
+  // access removed → this person's Exam Cell sessions end at once (middleware/auth);
+  // their Faculty Portal sessions keep working.
+  await u.save();
+  forgetUser(u._id);
+  const by = (await me(req)).name || 'Controller of Examinations';
+  await logActivity('staff.faculty-examcell',
+    `${u.name || u.username} (faculty): Exam Cell access ${u.examCell ? `GIVEN as ${u.examCellTitle}` : 'REMOVED'} by ${by}`, 'info');
+  let mail = null;
+  if (u.examCell && !before && req.body?.notify !== false && (u.email || EMAIL.test(u.username))) {
+    mail = await sendWelcome({ name: u.name, role: 'examcell', designation: u.examCellTitle, username: u.username, email: u.email || u.username, tempPassword: '', loginUrl: loginUrl(req) });
+  }
+  res.json({ ok: true, item: pubFaculty(u.toObject()), email: mail ? { sent: !!mail.ok && !mail.devMode, devMode: !!mail.devMode, error: mail.error || null } : null });
 }));
 
 router.post('/', mainOnly, wrap(async (req, res) => {

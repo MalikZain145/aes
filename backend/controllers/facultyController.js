@@ -17,6 +17,7 @@ const { renderFormPdf } = require('./registrationAdminController');
 async function currentFaculty(req) {
   const u = await User.findById(req.user.id).lean();
   if (!u || !['faculty', 'admin'].includes(u.role)) return null;
+  u.role = req.user.role || u.role;   // a faculty member working as the Exam Cell acts as admin
   return u;
 }
 

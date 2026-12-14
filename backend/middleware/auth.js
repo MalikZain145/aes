@@ -26,7 +26,7 @@ async function loadUser(id) {
   const key = String(id);
   const hit = _cache.get(key);
   if (hit && hit.at > Date.now() - CACHE_MS) return hit.user;
-  const user = await User.findById(id).select('username role active tokenVersion mustChangePassword').lean();
+  const user = await User.findById(id).select('username role active tokenVersion mustChangePassword examCell').lean();
   _cache.set(key, { at: Date.now(), user });
   if (_cache.size > 5000) _cache.clear();
   return user;
@@ -60,7 +60,14 @@ async function requireAuth(req, res, next) {
     if ((payload.tv || 0) !== (user.tokenVersion || 0)) {
       return res.status(401).json({ error: 'Your password was changed. Please sign in again.' });
     }
-    req.user = { id: String(user._id), username: user.username, role: user.role || 'admin', mustChangePassword: !!user.mustChangePassword };
+    // A faculty member with Exam Cell access who signed in at /admin works as the Exam Cell
+    // for this session (token "as"). Access is re-checked on every request, so removing it
+    // takes effect at once.
+    if (payload.as === 'admin' && !(user.role === 'faculty' && user.examCell)) {
+      return res.status(401).json({ error: 'Your Exam Cell access was removed. Please sign in again.' });
+    }
+    const role = payload.as === 'admin' ? 'admin' : (user.role || 'admin');
+    req.user = { id: String(user._id), username: user.username, role, homeRole: user.role, mustChangePassword: !!user.mustChangePassword };
     req.admin = req.user;   // back-compat
 
     if (user.mustChangePassword) {

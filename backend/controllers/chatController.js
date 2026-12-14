@@ -42,7 +42,9 @@ const oid = (v) => { try { return new mongoose.Types.ObjectId(String(v)); } catc
 const fail = (res, code, error) => res.status(code).json({ error });
 
 async function me(req) {
-  return User.findById(req.user.id).select('name username role regNo').lean();
+  const u = await User.findById(req.user.id).select('name username role regNo').lean();
+  if (u && req.user.role) u.role = req.user.role;   // a faculty member signed in to the Exam Cell acts as the Exam Cell
+  return u;
 }
 const displayName = (u) => (u && (u.name || u.username)) || 'User';
 
