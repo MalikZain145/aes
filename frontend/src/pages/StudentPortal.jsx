@@ -3,7 +3,7 @@ import {
   GraduationCap, CalendarRange, Contact, ClipboardList, Plus, Trash2, Send,
   Loader2, Download, CheckCircle2, Clock, RefreshCw, Inbox, AlertCircle, Pencil,
   PlusCircle, MinusCircle, ArrowRight, ArrowLeft, FileText, Circle, Eye,
-  UserCheck, Radio, Award, BookOpenCheck,
+  UserCheck, Radio, Award, BookOpenCheck, BadgeCheck,
 } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { useToast } from '../context/ToastContext';
@@ -12,6 +12,7 @@ import { PageHeader, EmptyState } from '../components/ui';
 import FancySelect from '../components/FancySelect';
 import ScrollX from '../components/ScrollX';
 import { MyResultsTab, AssignmentsTab } from './grades/StudentResults';
+import MyIdCard from './studentAffairs/MyIdCard';
 
 const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -31,7 +32,7 @@ export default function StudentPortal() {
       <PageHeader
         eyebrow="Student Portal"
         title={`Welcome${admin?.name ? `, ${admin.name}` : ''}`}
-        subtitle="Register your courses, see your timetable, attendance, marks and GPA, submit assignments, and download your admit card."
+        subtitle="Register your courses, see your timetable, attendance, marks and GPA, submit assignments, and download your admit card and student ID card."
       />
 
       <div className="seg" style={{ display: 'inline-flex', gap: 4, background: 'var(--surface-2, #eef2f0)', padding: 4, borderRadius: 12, marginBottom: 18, flexWrap: 'wrap' }}>
@@ -42,6 +43,7 @@ export default function StudentPortal() {
           { k: 'results', label: 'My Results', icon: Award },
           { k: 'assignments', label: 'Assignments', icon: BookOpenCheck },
           { k: 'admit', label: 'Admit Card', icon: Contact },
+          { k: 'idcard', label: 'ID Card', icon: BadgeCheck },
         ].map(({ k, label, icon: Icon }) => (
           <button key={k} onClick={() => setTab(k)}
             className={tab === k ? 'btn btn-primary' : 'btn btn-ghost'}
@@ -57,6 +59,7 @@ export default function StudentPortal() {
       {tab === 'results' && <MyResultsTab toast={toast} />}
       {tab === 'assignments' && <AssignmentsTab toast={toast} />}
       {tab === 'admit' && <AdmitTab toast={toast} />}
+      {tab === 'idcard' && <MyIdCard toast={toast} />}
     </div>
   );
 }

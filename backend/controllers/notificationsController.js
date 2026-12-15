@@ -72,6 +72,16 @@ exports.list = async (req, res) => {
           else if (h.stage === 'hod' && h.action === 'returned') notifs.push(mk(f, h, 'warning', `The Head of Department returned your ${tag}: ${h.remark || 'please review and resubmit.'}`));
         }
       }
+      // digital student ID card ready (Office of Student Affairs)
+      try {
+        const db = require('mongoose').connection.db;
+        const card = db && await db.collection('affairs_students').findOne(
+          { regKey: norm(user.regNo) }, { projection: { readyAt: 1, photo: 1, blocked: 1 } });
+        if (card && card.photo && card.readyAt && !card.blocked) {
+          notifs.push({ _id: `idcard-${new Date(card.readyAt).getTime()}`, level: 'success', createdAt: card.readyAt,
+            message: 'Your digital student ID card is ready — open the Student Portal → ID Card to view or download it.' });
+        }
+      } catch { /* the card notice is optional */ }
       notifs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       return res.json({ items: notifs.slice(0, 25) });
     }

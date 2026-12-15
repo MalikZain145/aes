@@ -13,6 +13,7 @@ import { useToast } from '../context/ToastContext';
 import Card from './studentAffairs/card';
 import { loadAffairsLibs } from './studentAffairs/libs';
 import logoUrl from '../assets/affairs-logo.png';
+import AutoCards from './studentAffairs/AutoCards';
 import './studentAffairs/studentAffairs.css';
 
 const CONFIG = {
@@ -329,7 +330,7 @@ async function issueTokens(S, list, reissue, onProgress) {
   for (let i = 0; i < list.length; i += CH) {
     if (S.cancel) throw new Error('cancelled');
     const chunk = list.slice(i, i + CH); const students = [];
-    for (const st of chunk) students.push({ regNo: st.regNo, name: st.name, batch: st.group === GROUP_ALL ? '' : st.group, expiry: st.expiryISO, fields: st.allFields, photo: await photoThumb(S, st) });
+    for (const st of chunk) students.push({ regNo: st.regNo, name: st.name, batch: st.group === GROUP_ALL ? '' : st.group, expiry: st.expiryISO, fields: st.allFields, cardFields: st.cardFields, photo: await photoThumb(S, st) });
     let j;
     try { j = (await api.post('/affairs/cards/issue', { students, reissue })).data; }
     catch (e) { throw new Error(errMsg(e, 'Server not reachable — check your internet connection.')); }
@@ -412,7 +413,7 @@ export default function StudentAffairs() {
   const [, setVer] = useState(0);
   const bump = useCallback(() => setVer((v) => v + 1), []);
 
-  const [view, setView] = useState('import');
+  const [view, setView] = useState('auto');
   const [server, setServer] = useState({ state: 'checking' });
   const [stats, setStats] = useState(null);
   const [photoProg, setPhotoProg] = useState('');
@@ -596,6 +597,8 @@ export default function StudentAffairs() {
           <div><div className="sa-brand-t">Abasyn Student Affairs</div><div className="sa-brand-s">Digital ID Cards</div></div>
         </div>
         <nav className="sa-nav">
+          <button type="button" className={`sa-nav-i${view === 'auto' ? ' active' : ''}`} onClick={() => setView('auto')}><span className="n ic">★</span>ID Cards (ERP data)</button>
+          <div className="sa-nav-sep" />
           {STEPS.map((s) => (
             <button key={s.id} type="button" className={`sa-nav-i${view === s.id ? ' active' : ''}`} onClick={() => setView(s.id)}>
               <span className="n">{s.n}</span>{s.label}
@@ -612,14 +615,16 @@ export default function StudentAffairs() {
       </aside>
 
       <div className="sa-main">
-        <header className="sa-stats">
+        {view === 'auto' && <AutoCards toast={toast} />}
+
+        {view !== 'auto' && (<header className="sa-stats">
           <div className="sa-stat"><b>{students.length}</b><span>Students</span></div>
           <div className="sa-stat"><b>{st0.photos.size}</b><span>Photos uploaded</span></div>
           <div className="sa-stat ok"><b>{matched}</b><span>Photos matched</span></div>
           <div className="sa-stat warn"><b>{students.length - matched}</b><span>Missing photos</span></div>
           <div className="sa-stat ok"><b>{students.length - expiredN - noExpN}</b><span>Valid</span></div>
           <div className="sa-stat bad"><b>{expiredN}</b><span>Expired</span></div>
-        </header>
+        </header>)}
 
         {view === 'import' && (
           <section>
@@ -782,6 +787,7 @@ export default function StudentAffairs() {
               <button type="button" className="sa-btn primary" onClick={() => verify()}>Check</button>
             </div>
             <VerifyResult r={vRes} onBlock={setBlocked} />
+            <RecentScans />
           </section>
         )}
       </div>
@@ -791,6 +797,41 @@ export default function StudentAffairs() {
           S={st0} uid={modalUid} onClose={() => setModalUid(null)} bump={bump} toast={toast}
         />
       )}
+    </div>
+  );
+}
+
+/* last gate scans — with the reason a card was called fake (never shown on the scanner) */
+function RecentScans() {
+  const [items, setItems] = useState(null);
+  const load = () => api.get('/affairs/scans', { params: { limit: 30 } }).then((r) => setItems(r.data.items)).catch(() => setItems([]));
+  useEffect(() => { load(); }, []);
+  const TXT = { granted: 'Entry granted', fake: 'Fake', expired: 'Expired', blocked: 'Blocked' };
+  return (
+    <div className="sa-card" style={{ marginTop: 18 }}>
+      <div className="sa-row between" style={{ marginTop: 0 }}>
+        <h3 style={{ margin: 0 }}>Recent gate scans</h3>
+        <button type="button" className="sa-btn ghost sm" onClick={load}>Refresh</button>
+      </div>
+      <p className="sa-hint">When a card is reported as fake, the reason is shown here (the guard only sees &quot;Fake card&quot;).</p>
+      <div className="sa-tablewrap" style={{ maxHeight: 360 }}>
+        <table className="sa-tbl">
+          <thead><tr><th>Time</th><th>Registration No</th><th>Result</th><th>Why</th><th>Phone</th></tr></thead>
+          <tbody>
+            {!items ? <tr><td colSpan={5} className="sa-empty">Loading…</td></tr>
+              : items.length === 0 ? <tr><td colSpan={5} className="sa-empty">No scans yet.</td></tr>
+                : items.map((x, i) => (
+                  <tr key={i}>
+                    <td>{new Date(x.at).toLocaleString()}</td>
+                    <td className="sa-mono">{x.regNo || '—'}</td>
+                    <td><span className={`sa-badge ${x.result === 'granted' ? 'valid' : x.result === 'expired' ? 'nf' : 'expired'}`}>{TXT[x.result] || x.result}</span></td>
+                    <td>{x.reason || (x.result === 'fake' ? '(scanned before reasons were recorded)' : '')}</td>
+                    <td>{x.device}</td>
+                  </tr>
+                ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

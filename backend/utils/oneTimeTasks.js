@@ -3,6 +3,10 @@
  * Each job records its key in the Setting collection after it succeeds, so a
  * restart never repeats it. Runs automatically when the server starts.
  *
+ *   2026-12-15.remove-photoless-id-records  delete the student ID card records that were made
+ *                                automatically for every login account WITHOUT a photo (never a
+ *                                real card: not printed, not on any portal). Cards with a photo,
+ *                                and every card made from the Generate step, are kept.
  *   2026-11-23.fall26-mids-new-registrations  same Fall-26 mids datesheet (not re-made); its
  *                                registration file → new report (464 students), more merged papers;
  *                                special admit cards, seating, ID sheets, roster re-issued
@@ -1470,8 +1474,20 @@ const TASKS = [
   ['2026-11-23.fall26-mids-new-registrations', fall26MidsNewReg20261123],
   ['2026-11-23.fall26-mids-halls', fall26MidsHalls20261123],
   ['2026-11-23.exam-halls', examHalls20261123],
+  ['2026-12-15.remove-photoless-id-records', removePhotolessIdRecords20261215],
   // ['2026-10-21.add-11652-eman', addEman11652_20261021],   // ON HOLD (exam office, 21 Oct) — enable when told
 ];
+
+// ── 2026-12-15: photo-less automatic ID card records ──
+async function removePhotolessIdRecords20261215() {
+  const db = require('mongoose').connection.db;
+  if (!db) throw new Error('database not connected');
+  const r = await db.collection('affairs_students').deleteMany({
+    auto: true,
+    $or: [{ photo: { $exists: false } }, { photo: null }, { photo: '' }],
+  });
+  return `${r.deletedCount} photo-less automatic ID card record(s) removed`;
+}
 
 // ONE_TIME_TASKS (env) — which tasks this server may run:
 //   unset / 'all' → every pending task (the office PC)
