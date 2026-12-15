@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Search, Pencil, Trash2, Check, X, ChevronLeft, ChevronRight, GraduationCap, Loader2, Download, FileText, Plus } from 'lucide-react';
+import { Search, Pencil, Trash2, Check, X, ChevronLeft, ChevronRight, GraduationCap, Loader2, Download, FileText, Plus, SlidersHorizontal } from 'lucide-react';
 import api, { errMsg } from '../api/client';
 import { downloadFile } from '../api/download';
 import { useToast } from '../context/ToastContext';
@@ -23,16 +23,32 @@ export default function StudentCourses() {
   const [confirm, setConfirm] = useState(null);   // { reg, code }
   const [adding, setAdding] = useState(null);     // { reg, value }
   const [updated, setUpdated] = useState(null);   // { reg, id, files:[{label,filename}] } — freshly re-printed PDFs
+  // Filter panel: section · roll-number range · department · program · course
+  const EMPTY_F = { section: '', regFrom: '', regTo: '', department: '', program: '', course: '' };
+  const [showF, setShowF] = useState(false);
+  const [f, setF] = useState(EMPTY_F);
+  const dF = useDebounce(f, 350);
+  const [opts, setOpts] = useState(null);
+  const [all, setAll] = useState(0);
+  const nF = Object.values(f).filter(Boolean).length;
+  useEffect(() => {
+    if (!showF || opts) return;
+    api.get('/exam/student-courses/filters').then((r) => setOpts(r.data)).catch(() => setOpts({ departments: [], programs: [], courses: [], sections: [] }));
+  }, [showF, opts]);
+  const setOne = (k, v) => setF((x) => ({ ...x, [k]: v, ...(k === 'department' ? { program: '' } : {}) }));
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/exam/student-courses', { params: { search: dSearch, page, limit: 40 } });
-      setRows(res.data.items || []); setPages(res.data.pages || 1); setTotal(res.data.total || 0);
+      const params = { search: dSearch, page, limit: 40 };
+      for (const [k, v] of Object.entries(dF)) if (v) params[k] = String(v).trim();
+      const res = await api.get('/exam/student-courses', { params });
+      setRows(res.data.items || []); setPages(res.data.pages || 1); setTotal(res.data.total || 0); setAll(res.data.all || res.data.total || 0);
     } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
-  }, [dSearch, page]); // eslint-disable-line
+  }, [dSearch, page, dF]); // eslint-disable-line
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setPage(1); }, [dSearch]);
+  useEffect(() => { setPage(1); }, [dSearch, dF]);
+  const fCourse = (dF.course || '').trim().toUpperCase();
 
   const doSave = async (reg, code, newCode) => {
     const nc = String(newCode || '').trim().toUpperCase();
@@ -81,8 +97,51 @@ export default function StudentCourses() {
           <input className="input" style={{ paddingLeft: 32 }} placeholder="Search reg no, name, program or course…"
             value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <span style={{ fontSize: 13, color: 'var(--text-faint)' }}>{total} students</span>
+        <button className={`btn btn-sm ${showF || nF ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setShowF((v) => !v)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <SlidersHorizontal size={14} /> Filter{nF ? ` (${nF})` : ''}
+        </button>
+        <span style={{ fontSize: 13, color: 'var(--text-faint)' }}>{nF ? `${total} of ${all} students` : `${total} students`}</span>
       </div>
+
+      {showF && (
+        <div className="card" style={{ padding: 14, margin: '0 0 14px', display: 'grid', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>Department
+              <select className="input" value={f.department} onChange={(e) => setOne('department', e.target.value)} style={{ marginTop: 4 }}>
+                <option value="">All departments</option>
+                {(opts?.departments || []).map((d) => <option key={d.name} value={d.name}>{d.name} ({d.n})</option>)}
+              </select>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>Program
+              <select className="input" value={f.program} onChange={(e) => setOne('program', e.target.value)} style={{ marginTop: 4 }}>
+                <option value="">All programs</option>
+                {(opts?.programs || []).filter((p) => !f.department || p.department === f.department).map((p) => <option key={p.program} value={p.program}>{p.program} ({p.n})</option>)}
+              </select>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>Course
+              <input className="input" list="sc-course-list" placeholder="Code, e.g. CS304" value={f.course}
+                onChange={(e) => setOne('course', e.target.value.toUpperCase().split(' ')[0])} style={{ marginTop: 4 }} />
+              <datalist id="sc-course-list">{(opts?.courses || []).map((c) => <option key={c.code} value={c.code}>{c.name} ({c.n})</option>)}</datalist>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>Section
+              <select className="input" value={f.section} onChange={(e) => setOne('section', e.target.value)} style={{ marginTop: 4 }}>
+                <option value="">All sections</option>
+                {(opts?.sections || []).map((x) => <option key={x} value={x}>Section {x}</option>)}
+              </select>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>Roll no from
+              <input className="input" placeholder="e.g. 10000" value={f.regFrom} onChange={(e) => setOne('regFrom', e.target.value)} style={{ marginTop: 4 }} />
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>Roll no to
+              <input className="input" placeholder="e.g. 10500" value={f.regTo} onChange={(e) => setOne('regTo', e.target.value)} style={{ marginTop: 4 }} />
+            </label>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, color: 'var(--text-faint)' }}>
+            <span>{f.course && f.section ? `Students in ${f.course} section ${f.section}.` : f.section ? `Students with at least one course in section ${f.section}.` : 'Filters work together — e.g. a course and a section shows that section of the course.'}</span>
+            {nF > 0 && <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setF(EMPTY_F)}><X size={13} /> Clear filters</button>}
+          </div>
+        </div>
+      )}
 
       {updated && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '0 0 14px', padding: '10px 14px', borderRadius: 10, background: 'var(--surface-2,#eef8f1)', border: '1px solid var(--brass,#198754)' }}>
@@ -104,7 +163,7 @@ export default function StudentCourses() {
       )}
 
       {loading ? <Loader /> : rows.length === 0 ? (
-        <EmptyState title="No students" message="Import the registration report under Import Data." />
+        <EmptyState title="No students" message={nF || dSearch ? 'No student matches these filters.' : 'Import the registration report under Import Data.'} />
       ) : (
         <ScrollX className="table-wrap">
           <table className="data-table">
@@ -140,7 +199,7 @@ export default function StudentCourses() {
                           );
                         }
                         return (
-                          <span key={code} className="course-chip" title={cname} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--surface-2,#f2f8f5)', border: '1px solid var(--border)', borderRadius: 8, padding: '3px 8px', fontSize: 12.5 }}>
+                          <span key={code} className="course-chip" title={cname} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--surface-2,#f2f8f5)', border: fCourse && String(code).toUpperCase() === fCourse ? '2px solid var(--brass-600, #c9a227)' : '1px solid var(--border)', borderRadius: 8, padding: '3px 8px', fontSize: 12.5 }}>
                             <b>{code}</b>
                             {c.section && <span title={`Section ${c.section}`} style={{ fontSize: 11, fontWeight: 700, padding: '0 6px', borderRadius: 6, background: 'var(--ink-50, #e8f3ed)', color: 'var(--ink-700, #0b4a2e)' }}>Sec {c.section}</span>}
                             {cname ? <span style={{ color: 'var(--text-faint)' }}>— {cname}</span> : null}

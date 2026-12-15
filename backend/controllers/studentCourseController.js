@@ -42,8 +42,49 @@ const up = (s) => String(s || '').trim().toUpperCase();
 const rowNum = (seat) => { const m = String(seat || '').match(/^(\d+)/); return m ? m[1] : String(seat || ''); };
 
 // GET /api/exam/student-courses?search=&page=&limit=
+// student's section in a course (sections map keys may differ in case)
+const secOf = (r, code) => {
+  for (const [k, v] of Object.entries(r.sections || {})) if (up(k) === code) return String(v || '').toUpperCase();
+  return '';
+};
+const regNum = (v) => (/^\d+$/.test(String(v || '').trim()) ? Number(v) : null);
+
+// GET /api/exam/student-courses/filters — choices for the Filter panel
+exports.filters = async (_req, res) => {
+  const [regs, allCourses] = await Promise.all([
+    StudentRegistration.find({ studentId: { $ne: '' } }).select('department program courses sections').lean(),
+    Course.find({}).select('code name').lean(),
+  ]);
+  const nameOf = {};
+  for (const c of allCourses) { const k = up(c.code); if (k && !nameOf[k]) nameOf[k] = c.name || ''; }
+  const depts = new Map(); const progs = new Map(); const codes = new Map(); const secs = new Set();
+  for (const r of regs) {
+    if (r.department) depts.set(r.department, (depts.get(r.department) || 0) + 1);
+    if (r.program) {
+      const k = r.program;
+      if (!progs.has(k)) progs.set(k, { program: k, department: r.department || '', n: 0 });
+      progs.get(k).n++;
+    }
+    for (const c of r.courses || []) codes.set(up(c), (codes.get(up(c)) || 0) + 1);
+    for (const v of Object.values(r.sections || {})) if (v) secs.add(String(v).toUpperCase());
+  }
+  res.json({
+    departments: [...depts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, n]) => ({ name, n })),
+    programs: [...progs.values()].sort((a, b) => a.program.localeCompare(b.program)),
+    courses: [...codes.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([code, n]) => ({ code, name: nameOf[code] || '', n })),
+    sections: [...secs].sort(),
+  });
+};
+
 exports.list = async (req, res) => {
   const { search = '', page = 1, limit = 40 } = req.query;
+  // Filter panel: section, roll-number range, department, program, course
+  const fSection = String(req.query.section || '').trim().toUpperCase();
+  const fCourse = up(req.query.course || '').replace(/\s+/g, '');
+  const fDept = String(req.query.department || '').trim();
+  const fProg = String(req.query.program || '').trim();
+  const fFrom = String(req.query.regFrom || '').trim();
+  const fTo = String(req.query.regTo || '').trim();
   const q = { studentId: { $ne: '' } };
   if (search) {
     q.$or = [
@@ -63,12 +104,38 @@ exports.list = async (req, res) => {
   ]);
   const nameOf = {};
   for (const c of allCourses) { const k = up(c.code); if (k && !nameOf[k]) nameOf[k] = c.name || ''; }
-  rows.sort((a, b) => {
+  const filtered = !!(fSection || fCourse || fDept || fProg || fFrom || fTo);
+  let list = rows;
+  if (filtered) {
+    const nf = regNum(fFrom); const nt = regNum(fTo);
+    list = rows.filter((r) => {
+      if (fDept && r.department !== fDept) return false;
+      if (fProg && r.program !== fProg) return false;
+      if (fCourse && !(r.courses || []).some((c) => up(c) === fCourse)) return false;
+      if (fSection) {
+        if (fCourse) { if (secOf(r, fCourse) !== fSection) return false; }
+        else if (!Object.values(r.sections || {}).some((v) => String(v || '').toUpperCase() === fSection)) return false;
+      }
+      if (fFrom || fTo) {
+        const n = regNum(r.studentId);
+        if (n != null && (nf != null || nt != null)) {
+          if (nf != null && n < nf) return false;
+          if (nt != null && n > nt) return false;
+        } else {
+          const sid = String(r.studentId);
+          if (fFrom && sid.localeCompare(fFrom, undefined, { numeric: true }) < 0) return false;
+          if (fTo && sid.localeCompare(fTo, undefined, { numeric: true }) > 0) return false;
+        }
+      }
+      return true;
+    });
+  }
+  list.sort((a, b) => {
     const na = Number(a.studentId), nb = Number(b.studentId);
     if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
     return String(a.studentId).localeCompare(String(b.studentId));
   });
-  const items = rows.slice((pg - 1) * lim, pg * lim).map((r) => {
+  const items = list.slice((pg - 1) * lim, pg * lim).map((r) => {
     const sec = {};
     for (const [k, v] of Object.entries(r.sections || {})) sec[up(k)] = String(v || '').toUpperCase();
     return {
@@ -79,7 +146,8 @@ exports.list = async (req, res) => {
       otherTerm: (r.otherTerm || []).map((o) => ({ code: o.code, term: o.term, section: o.section || '', name: o.name || '' })),
     };
   });
-  res.json({ items, total, page: pg, pages: Math.ceil(total / lim) });
+  const shown = filtered ? list.length : total;
+  res.json({ items, total: shown, all: total, page: pg, pages: Math.max(1, Math.ceil(shown / lim)) });
 };
 
 // Does an admit card exist for this reg, and has the affected paper NOT been sat yet?
