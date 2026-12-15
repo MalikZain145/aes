@@ -329,7 +329,7 @@ function parseErpRegistrations(rows) {
     lines.push({ ...p, st: cur });
   }
   // the CURRENT term = the term most course lines belong to (e.g. Fall 2026);
-  // lines of other terms are kept with the student but are not exams this term
+  // lines offered in other terms are still registered courses and are imported the same way
   const tc = new Map();
   for (const l of lines) tc.set(l.term, (tc.get(l.term) || 0) + 1);
   const term = [...tc.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
@@ -348,9 +348,11 @@ function parseErpRegistrations(rows) {
       const m = common(l.prog) ? r._all : r._intakes;
       m.set(l.intake, (m.get(l.intake) || 0) + 1);
     }
-    if (l.term !== term) { r.otherTerm.push({ code: l.code, term: l.term, section: l.section, name: l.name }); continue; }
+    // EVERY registered course counts — also one whose class was offered in another term
+    // (e.g. a Spring 2026 course still registered in the Fall 2026 list): it needs a paper too.
     if (!r.courses.includes(l.code)) r.courses.push(l.code);
-    if (l.section) r.sections[l.code] = l.section;
+    // a course listed twice keeps the section of the current term's line
+    if (l.section && (l.term === term || !r.sections[l.code])) r.sections[l.code] = l.section;
     const component = /\(\s*lab\s*\)\s*$/i.test(l.name) ? 'Lab' : 'Lecture';
     const key = `${l.code}|${l.section}|${component}`;
     let g = groups.get(key);
@@ -850,7 +852,7 @@ function buildReport({ sheetName, sheetNames, headerRow, shape, headers, map, ro
     data.term = rm.term;
     data.sectionsTagged = regs.reduce((n, r) => n + Object.keys(r.sections || {}).length, 0);
     for (const o of rm.otherTerms) {
-      chk.notes.push({ reason: `${o.lines} course line(s) belong to ${o.term}, not ${rm.term} — kept with each student, but they are not exams this term`, count: o.lines, rows: [] });
+      chk.notes.push({ reason: `${o.lines} course line(s) were offered in ${o.term} (not ${rm.term}) — imported as registered courses like the rest`, count: o.lines, rows: [] });
     }
     if (rm.inactive) chk.notes.push({ reason: 'Students whose status is not enrolled (skipped)', count: rm.inactive, rows: [] });
     if (rm.unread) chk.notes.push({ reason: `Course lines that could not be read (e.g. ${rm.unreadEx.map((x) => `"${x}"`).join(', ')})`, count: rm.unread, rows: [] });
