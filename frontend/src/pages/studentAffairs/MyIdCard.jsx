@@ -18,9 +18,12 @@ export default function MyIdCard({ toast }) {
       .then(async (r) => {
         if (off) return;
         setData(r.data);
-        if (r.data.ready) { urls = await cardImages(r.data.card); if (!off) setImgs(urls); }
+        if (r.data.ready) {
+          try { urls = await cardImages(r.data.card); if (!off) setImgs(urls); }
+          catch (e) { if (!off) setData({ ready: false, error: true, reason: `Your card is ready, but this browser could not draw it (${e.message || 'unknown error'}). Try again, or use another browser.` }); }
+        }
       })
-      .catch((e) => { if (!off) setData({ ready: false, reason: errMsg(e, 'Could not load your ID card.') }); });
+      .catch((e) => { if (!off) setData({ ready: false, error: true, reason: errMsg(e, 'Could not load your ID card. Check your internet connection and try again.') }); });
     return () => { off = true; if (urls) { URL.revokeObjectURL(urls.front); URL.revokeObjectURL(urls.back); } };
   }, []);
 
@@ -31,7 +34,7 @@ export default function MyIdCard({ toast }) {
     catch (e) { toast.error(e.message || 'Could not make the PDF.'); }
     finally { setBusy(false); }
   };
-  const img = async (which) => { const b = await (await fetch(imgs[which])).blob(); saveBlob(b, `${file(which === 'front' ? 'Front' : 'Back')}.jpg`); };
+  const img = (which) => saveBlob(which === 'front' ? imgs.frontBlob : imgs.backBlob, `${file(which === 'front' ? 'Front' : 'Back')}.jpg`);
 
   if (!data) return <div className="card" style={{ padding: 30, textAlign: 'center' }}><Loader2 size={20} className="spin" /></div>;
   if (!data.ready) {
@@ -39,7 +42,7 @@ export default function MyIdCard({ toast }) {
       <div className="card" style={{ padding: 22, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
         {data.blocked ? <AlertCircle size={22} style={{ color: 'var(--err)', flex: 'none' }} /> : <IdIcon size={22} style={{ color: 'var(--ink-600)', flex: 'none' }} />}
         <div>
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>{data.blocked ? 'ID card blocked' : 'Your ID card is not ready yet'}</div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>{data.blocked ? 'ID card blocked' : data.error ? 'Could not show your ID card' : 'Your ID card is not ready yet'}</div>
           <div style={{ fontSize: 13.5, color: 'var(--text-soft)' }}>{data.reason}</div>
         </div>
       </div>

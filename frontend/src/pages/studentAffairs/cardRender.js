@@ -25,10 +25,18 @@ function logo() {
   }
   return _logo;
 }
+// data: URL → Blob WITHOUT fetch() (the live site's Content-Security-Policy blocks fetch of data:/blob: URLs)
+function dataUrlToBlob(dataUrl) {
+  const m = String(dataUrl).match(/^data:([^;,]+)?(;base64)?,(.*)$/);
+  if (!m) throw new Error('Photo could not be read.');
+  const bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Blob([u8], { type: m[1] || 'image/jpeg' });
+}
 async function photoBitmap(dataUrl) {
   if (!dataUrl) return null;
-  const blob = await (await fetch(dataUrl)).blob();
-  return Card.loadBitmap(blob);
+  return Card.loadBitmap(dataUrlToBlob(dataUrl));
 }
 // server card → the shape card.js draws
 const toSt = (c) => ({ name: c.name || '', regNo: c.regNo || '', cardFields: c.cardFields || [], expiryText: c.expiryText || '', token: c.token || '' });
@@ -42,17 +50,14 @@ async function canvases(c) {
   if (assets.photo && assets.photo.close) assets.photo.close();
   return { front, back };
 }
-const toUrl = async (cv, type = 'image/jpeg') => {
-  const b = await new Promise((r) => cv.toBlob(r, type, 0.92));
-  return URL.createObjectURL(b);
-};
+const toBlob = (cv, type = 'image/jpeg') => new Promise((r) => cv.toBlob(r, type, 0.92));
 
-/** { front, back } object URLs (JPEG) for showing the card on screen. */
+/** { front, back } object URLs (JPEG) for showing the card on screen, plus the blobs for download. */
 export async function cardImages(c) {
   const { front, back } = await canvases(c);
-  const out = { front: await toUrl(front), back: await toUrl(back) };
+  const frontBlob = await toBlob(front); const backBlob = await toBlob(back);
   front.width = 1; back.width = 1;
-  return out;
+  return { front: URL.createObjectURL(frontBlob), back: URL.createObjectURL(backBlob), frontBlob, backBlob };
 }
 
 /** Two-page PDF (front, back) at CR80 size. */
