@@ -1,39 +1,35 @@
 // "What's new" — shown once per account when a new version is released, worded for
 // each role. Add a new block at the TOP for every release and bump version.js.
 export const WHATS_NEW = {
-  version: 'v2026.3',
+  version: 'v2026.4',
   date: 'December 2026',
   admin: [
-    { t: 'Finals: one paper a day', d: 'No student writes two finals on one day — if the chosen days are not enough, exam days are added automatically. A batch is also kept to one paper a day.' },
-    { t: 'Fixed afternoon papers', d: 'CS313, AI252, CS390, CS304 and Entrepreneurship are always in the 01:00 slot in finals.' },
-    { t: 'Smarter room picking', d: 'Admit Cards and the Exam Engine show the seats each sitting needs; rooms turn green when enough are picked, and “Pick fewest rooms” does it for you.' },
-    { t: 'ID sheets by course', d: 'Every admit-card run now also gives a ZIP with one identification-sheet PDF per course — merged courses get separate files.' },
-    { t: 'Keep apart & extra seats', d: 'Keep chosen students in different rooms, and a course added to an admit card always gets a seat (an Extra seat when rooms are full).' },
-    { t: 'Grading & CGPA', d: 'Set the CGPA scale (4.00 / 5.00), grade bands and default weights; teachers enter marks and students see SGPA / CGPA live.' },
-    { t: 'Messaging', d: 'Chat with faculty, send announcements to students and/or faculty, and handle reported messages under Moderation.' },
-    { t: 'Exam Cell accounts', d: 'The Controller account creates logins for the Deputy Controller and the Exam Cell team, each with a welcome email.' },
-    { t: 'Timetable', d: 'Full teacher names in the PDF and Excel, fewer clashes, and the MS timetable is always produced.' },
+    { t: 'Live progress bars', d: 'Date sheets, admit cards, the Exam Engine and data import now show a progress bar that moves as the work is done — with the step being worked on and the time taken.' },
+    { t: 'Teachers in the Exam Cell', d: 'A teacher who also works in the Exam Cell (e.g. the Deputy Controller) keeps one account: /login opens the Faculty Portal, /admin opens the Exam Cell.' },
+    { t: 'Sign-in Records', d: 'The Controller account sees who signed in, when and from which IP address — students, faculty and staff — and can download the full history as Excel.' },
+    { t: 'Faculty passwords', d: 'The Controller account can put every changed faculty password back to the default in one step; those teachers set a new one at the next sign-in.' },
+    { t: 'Easier sign-in', d: 'A password copied from an email now works even if a space was copied with it.' },
+    { t: 'Cleaner look', d: 'The white logo box is gone from the sidebar and the top bar.' },
   ],
   finance: [
-    { t: 'Smarter room picking', d: 'See the seats each sitting needs; rooms turn green when enough are picked, and “Pick fewest rooms” does it for you.' },
-    { t: 'ID sheets by course', d: 'Every admit-card run now also gives a ZIP with one identification-sheet PDF per course.' },
-    { t: 'Extra seats', d: 'A course added to a student’s admit card always gets a seat — an Extra seat when the rooms are full.' },
-    { t: 'New look', d: 'A cleaner design and dark mode (Settings → Appearance).' },
+    { t: 'Live progress bar', d: 'Generating admit cards shows a progress bar with the number of cards made so far.' },
+    { t: 'Easier sign-in', d: 'A password copied from an email now works even if a space was copied with it.' },
+    { t: 'Cleaner look', d: 'The white logo box is gone from the top bar.' },
   ],
   faculty: [
-    { t: 'Marks & Assignments', d: 'Post assignments with a file and a deadline, add quizzes, mid, final and project marks, see submissions and mark them — students see their marks at once.' },
-    { t: 'Messages & class groups', d: 'Create a group for each class you teach (students are added automatically) and message the Exam Cell and colleagues.' },
-    { t: 'Timetable', d: 'Your timetable shows full names and the downloads match the screen.' },
-    { t: 'New look', d: 'A cleaner design and dark mode (Settings → Appearance).' },
+    { t: 'Exam Cell access', d: 'If you also work in the Exam Cell, sign in at /admin with your same username and password to open it; /login still opens your Faculty Portal.' },
+    { t: 'Easier sign-in', d: 'A password copied from an email now works even if a space was copied with it.' },
+    { t: 'Cleaner look', d: 'The white logo box is gone from the top bar.' },
   ],
   student: [
-    { t: 'My Results', d: 'See every assessment, your marks and weightage, and your SGPA and CGPA — updated live as teachers enter marks.' },
-    { t: 'Assignments', d: 'Download assignment files and submit your work before the deadline, right from your portal.' },
-    { t: 'Class groups & announcements', d: 'Talk to your teachers in class groups and read Exam Cell announcements in Messages.' },
-    { t: 'New look', d: 'A cleaner design and dark mode (Settings → Appearance).' },
+    { t: 'Digital Student ID Card', d: 'Your student ID card is now in your portal (ID Card tab) once the Office of Student Affairs adds your photo — view it and download it as a PDF or images. The QR on the back is checked at the gate.' },
+    { t: 'Cleaner look', d: 'The white logo box is gone from the top bar.' },
   ],
   affairs: [
-    { t: 'New look', d: 'A cleaner design and dark mode (Settings → Appearance).' },
+    { t: 'ID cards from the ERP data', d: 'Every student in the uploaded ERP data is listed, with who has a card and who still needs a photo — download the list as Excel.' },
+    { t: 'Photos folder, one by one', d: 'Drop the photos folder or a ZIP: each photo is matched to its student by the file name (Registration No or its last digits) and the card goes straight to the student\'s portal. Files without an extension work too.' },
+    { t: 'Recent gate scans', d: 'Verify / Block Card now lists the latest gate scans and, for a fake result, the reason.' },
+    { t: 'Dark mode', d: 'The whole Student Affairs window now follows dark and light mode (Settings → Appearance).' },
   ],
 };
 
