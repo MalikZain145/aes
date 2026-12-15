@@ -11,8 +11,6 @@ import { APP_VERSION } from '../version';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import api from '../api/client';
-import logoGreen from '../assets/abasyn-logo.png';
-import markGreen from '../assets/abasyn-mark.png';
 import { getTheme, setTheme } from '../utils/theme';
 import MegaMenu from './MegaMenu';
 import PasswordChange from './PasswordChange';
@@ -314,10 +312,7 @@ export default function AppLayout() {
       {isAdmin && (
         <aside className="sb">
           <button className="sb-brand" onClick={() => navigate('/')} aria-label="Abasyn Scheduler home">
-            <span className="sb-logo">
-              <img src={logoGreen} alt="Abasyn University" className="sb-logo-full" />
-              <img src={markGreen} alt="Abasyn" className="sb-logo-mark" />
-            </span>
+            <span className="sb-brand-mini" aria-hidden="true">AS</span>
             <span className="sb-brand-text">
               <span className="sb-brand-name">Abasyn</span>
               <span className="sb-brand-sub">Scheduler</span>
@@ -339,7 +334,6 @@ export default function AppLayout() {
               transition={{ duration: 0.32, ease: EASE }}>
               <div className="sb-drawer-head">
                 <button className="sb-brand" onClick={() => navigate('/')} aria-label="Home">
-                  <span className="sb-logo"><img src={logoGreen} alt="Abasyn University" className="sb-logo-full" /></span>
                   <span className="sb-brand-text">
                     <span className="sb-brand-name">Abasyn</span>
                     <span className="sb-brand-sub">{isAdmin ? 'Scheduler' : roleLabel}</span>
@@ -366,7 +360,6 @@ export default function AppLayout() {
             )}
             {!isAdmin && (
               <button className="tb-brand" onClick={() => navigate('/')} aria-label="Home">
-                <span className="tb-logo-box"><img src={logoGreen} alt="Abasyn University" /></span>
                 <span className="tb-brand-text">
                   <span className="tb-brand-name">Abasyn</span>
                   <span className="tb-brand-sub">{roleLabel}</span>

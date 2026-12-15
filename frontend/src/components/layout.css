@@ -55,6 +55,11 @@
 }
 .sb-logo-full { height: 26px; width: auto; display: block; }
 .sb-logo-mark { display: none; height: 20px; width: auto; }
+/* collapsed rail: the logo is gone, so a small "AS" stands in for the name */
+.sb-brand-mini { display: none; width: 40px; height: 40px; border-radius: 12px; place-items: center;
+  font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: .04em;
+  color: var(--brass-400); border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .06); }
+.is-collapsed .sb:not(.sb-drawer) .sb-brand-mini { display: grid; }
 .sb-brand-text { display: flex; flex-direction: column; line-height: 1.1; white-space: nowrap; overflow: hidden; }
 .sb-brand-name { font-family: var(--font-display); font-weight: 700; font-size: 17px; letter-spacing: .02em; color: #fff; }
 .sb-brand-sub { font-size: 10.5px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--brass-400); margin-top: 3px; }

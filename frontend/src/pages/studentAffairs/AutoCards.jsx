@@ -188,7 +188,7 @@ export default function AutoCards({ toast }) {
         </header>
       )}
       {info && info.students === 0 && (
-        <div className="sa-card" style={{ borderColor: '#f5c26b' }}><p className="sa-hint" style={{ margin: 0 }}>No ERP data is uploaded yet. The Exam Cell uploads it in <b>Student Courses</b> (the registration report).</p></div>
+        <div className="sa-card" style={{ borderColor: 'var(--sa-warn)' }}><p className="sa-hint" style={{ margin: 0 }}>No ERP data is uploaded yet. The Exam Cell uploads it in <b>Student Courses</b> (the registration report).</p></div>
       )}
 
       <div className="sa-grid2">
@@ -201,7 +201,7 @@ export default function AutoCards({ toast }) {
           </div>
           {info && (info.expiry
             ? <p className="sa-hint">Current: <b>{info.expiryText}</b></p>
-            : <p className="sa-hint" style={{ color: '#b45309' }}>Not set yet — set it before uploading photos.</p>)}
+            : <p className="sa-hint" style={{ color: 'var(--sa-warn)' }}>Not set yet — set it before uploading photos.</p>)}
         </div>
 
         <div className="sa-card">
@@ -227,7 +227,7 @@ export default function AutoCards({ toast }) {
             <div style={{ marginTop: 12 }}>
               <div className="sa-bar"><i style={{ width: `${pct}%` }} /></div>
               <p className="sa-hint">
-                {run.done} / {run.total} · <b style={{ color: '#15803d' }}>{run.ok} card{run.ok === 1 ? '' : 's'} made</b> · {run.miss} not matched{run.failed ? ` · ${run.failed} failed` : ''}
+                {run.done} / {run.total} · <b style={{ color: 'var(--sa-ok)' }}>{run.ok} card{run.ok === 1 ? '' : 's'} made</b> · {run.miss} not matched{run.failed ? ` · ${run.failed} failed` : ''}
                 {run.running && <button type="button" className="sa-btn ghost danger sm" style={{ marginLeft: 10 }} onClick={() => { cancel.current = true; }}>Stop</button>}
               </p>
             </div>

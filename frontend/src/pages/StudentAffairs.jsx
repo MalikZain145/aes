@@ -593,7 +593,6 @@ export default function StudentAffairs() {
     <div className="sa-root">
       <aside className="sa-side">
         <div className="sa-brand">
-          <div className="sa-brand-mark"><img src={logoUrl} alt="Abasyn University" /></div>
           <div><div className="sa-brand-t">Abasyn Student Affairs</div><div className="sa-brand-s">Digital ID Cards</div></div>
         </div>
         <nav className="sa-nav">
