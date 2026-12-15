@@ -84,7 +84,10 @@ exports.login = async (req, res) => {
     return res.status(423).json({ error: `Too many wrong passwords. This account is locked for ${mins} more minute${mins > 1 ? 's' : ''}.` });
   }
 
-  const ok = await user.verifyPassword(password);
+  // A password copied from an email often carries a space before or after it —
+  // when the exact text does not match, the same text without those spaces is tried.
+  let ok = await user.verifyPassword(password);
+  if (!ok && password.trim() && password.trim() !== password) ok = await user.verifyPassword(password.trim());
   if (!ok) {
     user.failedLogins = (user.failedLogins || 0) + 1;
     let msg = BAD_LOGIN;
@@ -171,7 +174,9 @@ exports.changePassword = async (req, res) => {
   if (!user) return res.status(404).json({ error: 'Account not found.' });
 
   if (!user.mustChangePassword) {
-    const ok = await user.verifyPassword(typeof currentPassword === 'string' ? currentPassword : '');
+    const cur = typeof currentPassword === 'string' ? currentPassword : '';
+    let ok = await user.verifyPassword(cur);
+    if (!ok && cur.trim() && cur.trim() !== cur) ok = await user.verifyPassword(cur.trim());
     if (!ok) return res.status(401).json({ error: 'Current password is incorrect.' });
   }
   const policy = checkPasswordPolicy(newPassword, user);

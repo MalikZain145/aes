@@ -101,8 +101,8 @@ exports.uploadDataset = async (req, res) => {
       await Promise.all([Course.deleteMany({}), StudentRegistration.deleteMany({})]);
     }
 
-    const progress = (msg) => { try { if (req.job) req.job.progress(msg); } catch { /* optional */ } };
-    progress('Saving teachers and courses…');
+    const progress = (pct, stage) => { try { if (req.job) req.job.progress({ pct, stage }); } catch { /* optional */ } };
+    progress(15, 'Saving teachers and courses…');
 
     // Teachers — one read + one bulk write (was one round-trip per teacher)
     let tCreated = 0;
@@ -176,7 +176,7 @@ exports.uploadDataset = async (req, res) => {
       }
     }
     if (fills.length) { const bw = await Course.bulkWrite(fills, { ordered: false }); tFilled = bw.modifiedCount || 0; }
-    progress('Saving student registrations…');
+    progress(45, 'Saving student registrations…');
 
     // Student registrations (per-student name + program + courses) — this is what
     // lets the scheduler AND admit cards run straight from the database, with no
@@ -199,7 +199,7 @@ exports.uploadDataset = async (req, res) => {
       }
     }
 
-    progress('Creating portal logins and refreshing enrollment…');
+    progress(80, 'Creating portal logins and refreshing enrollment…');
     // New reg numbers → their Student Portal logins are created right away.
     let studentLogins = null;
     if (studentRegistrations.length) {

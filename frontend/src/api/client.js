@@ -15,12 +15,18 @@ const isJobUrl = (cfg) => String(cfg.method || 'get').toLowerCase() === 'post'
   && JOB_URLS.some((re) => re.test(String(cfg.url || '').split('?')[0]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Every poll is announced as a window event so a page can show the live progress bar:
+//   'abasyn:job'  { url, jobId, state: 'start' | 'running' | 'done' | 'failed', progress, seconds }
+const announce = (detail) => { try { window.dispatchEvent(new CustomEvent('abasyn:job', { detail })); } catch { /* old browser */ } };
+
 async function waitForJob(res) {
   const { jobId } = res.data;
+  const url = String(res.config && res.config.url || '');
   const started = Date.now();
   let misses = 0;
+  announce({ url, jobId, state: 'start' });
   for (;;) {
-    await sleep(Date.now() - started < 20000 ? 1500 : 3000);
+    await sleep(Date.now() - started < 20000 ? 1200 : 2000);
     let j;
     try {
       j = (await api.get(`/jobs/${jobId}`, { timeout: 30000 })).data;
@@ -30,6 +36,7 @@ async function waitForJob(res) {
       if (++misses > 40) throw e;                                // ~2 min without a connection
       continue;                                                  // weak network → keep waiting
     }
+    announce({ url, jobId, state: j.state === 'done' ? ((j.status || 200) >= 400 ? 'failed' : 'done') : 'running', progress: j.progress, seconds: j.seconds });
     if (j.state === 'done') {
       const out = { ...res, status: j.status || 200, data: j.body };
       if ((j.status || 200) >= 400) {

@@ -221,6 +221,8 @@ async function runJob(job, opts) {
   const stamp = job.id;
   const logPath = path.join(OUTPUT_DIR, `${stamp}_pipeline.log`);
   const push = (m) => { job.log.push(`[${new Date().toLocaleTimeString()}] ${m}`); if (job.log.length > 400) job.log.shift(); };
+  // live progress for the page's gradient bar: { pct, stage } — never moves backwards
+  const prog = (pct, stage) => { const p = Math.max((job.progress && job.progress.pct) || 0, Math.min(99, Math.round(pct))); job.progress = { pct: p, stage }; };
   let exportPath; let configPath; let ingestExport;
   try {
     ensureOutputDir();
@@ -231,7 +233,7 @@ async function runJob(job, opts) {
     } catch (e) { push(`Exam archive skipped: ${e.message}`); }
     // 1) ingest + DB save
     if (uploads.length) {
-      job.stage = 'ingest';
+      job.stage = 'ingest'; prog(6, 'Reading the uploaded files');
       push(`Reading ${uploads.length} uploaded file(s) …`);
       const canonPath = path.join(OUTPUT_DIR, `${stamp}_canonical.json`);
       ingestExport = path.join(OUTPUT_DIR, `${stamp}_ingest_export.json`);
@@ -242,7 +244,7 @@ async function runJob(job, opts) {
       push(`Detected: ${(res.files || []).map((f) => `${f.file} → ${f.shape}`).join(', ')}`);
       cleanup(canonPath);
       if (bool(body.saveToDb, true)) {
-        job.stage = 'database';
+        job.stage = 'database'; prog(14, 'Saving the registrations to the database');
         const ex = JSON.parse(fs.readFileSync(ingestExport, 'utf-8'));
         job.db = await saveIngestToDb(ex, { updateExisting: bool(body.updateExisting, false) });
         push(`Database: +${job.db.studentsInserted} students, +${job.db.coursesInserted} courses, +${job.db.teachersInserted} teachers`
@@ -250,7 +252,7 @@ async function runJob(job, opts) {
       }
     }
     // 2) DB export (rooms/labs + teachers) and DB no-exam flags
-    job.stage = 'export';
+    job.stage = 'export'; prog(24, 'Preparing the data');
     const ex = await exportDatabaseToJson();
     exportPath = ex.exportPath;
     // Exam rooms ticked on the Exam Engine page → seat ONLY in those (by name)
@@ -269,7 +271,7 @@ async function runJob(job, opts) {
     try { noExam = await Course.distinct('code', { noExam: true, active: { $ne: false } }); } catch { /* ignore */ }
 
     // 3) pipeline
-    job.stage = 'pipeline';
+    job.stage = 'pipeline'; prog(30, 'Starting the exam engine');
     const cfg = {
       prefix: `${stamp}_`, outdir: OUTPUT_DIR, log_file: logPath,
       exam_type: examType, start_date: body.startDate,
@@ -306,7 +308,25 @@ async function runJob(job, opts) {
     push('Generating datesheets (BS · B.Tech · MS) → seating → admit cards → audit …');
     const r = await runPyModule('exam_engine.pipeline', ['--config', configPath], {
       timeoutMs: 3 * 60 * 60 * 1000,
-      onStderr: (s) => s.split('\n').filter((l) => l.startsWith('[pipeline')).forEach((l) => push(l.replace(/^\[pipeline [\d:]+\]\s*/, ''))),
+      onStderr: (s) => s.split('\n').filter((l) => l.startsWith('[pipeline')).forEach((l) => {
+        const m = l.replace(/^\[pipeline [\d:]+\]\s*/, '');
+        push(m);
+        // milestones the pipeline logs → the bar (date sheets take 38 → 80, one share per program)
+        const nCoh = Math.max(1, (cfg.cohorts_to_run || []).length);
+        const LBL = { bs: 'BS', btech: 'B.Tech', pg: 'MS / PhD' };
+        let d;
+        if (/^eligibility:/.test(m)) prog(36, 'Checking which courses have a written paper');
+        else if ((d = m.match(/^datesheet\[(\w+)\]: .*solving/))) {
+          const i = Math.max(0, (cfg.cohorts_to_run || []).indexOf(d[1]));
+          prog(38 + (i * 42) / nCoh, `Making the ${LBL[d[1]] || d[1]} date sheet`);
+        } else if ((d = m.match(/^datesheet\[(\w+)\]: (\d+ papers|no students)/))) {
+          const i = Math.max(0, (cfg.cohorts_to_run || []).indexOf(d[1]));
+          prog(38 + ((i + 1) * 42) / nCoh, `${LBL[d[1]] || d[1]} date sheet ready`);
+        } else if (/^seating: unified/.test(m)) prog(82, 'Seating every student and making admit cards');
+        else if (/^seating: \d+ admit cards/.test(m)) prog(91, 'Admit cards ready');
+        else if (/^timetable:/.test(m)) prog(93, 'Class timetable');
+        else if (/^AUDIT|^DONE/.test(m)) prog(96, 'Final audit');
+      }),
     });
     const result = lastJsonLine(r.stdout);
     if (!result || result.status === 'failed' || !result.datesheets) {
@@ -314,7 +334,7 @@ async function runJob(job, opts) {
     }
     job.result = result;
     // 4) record files
-    job.stage = 'recording';
+    job.stage = 'recording'; prog(97, 'Saving the files to Reports');
     const clean = !!(result.audit && result.audit.clean);
     const publish = clean || bool(body.publishOnFail, false);
     const recs = publish ? await recordOutputs(result, examType, baseUrl, stamp)

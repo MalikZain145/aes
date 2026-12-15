@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Upload, Play, Loader2, CheckCircle2, AlertTriangle, XCircle, FileSpreadsheet, Trash2, FileBarChart2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api, { errMsg } from '../api/client';
+import ProgressBar from '../components/ProgressBar';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/ui';
 import './examPipeline.css';
@@ -165,6 +166,14 @@ export default function ExamPipeline() {
             {job.status === 'failed' && <XCircle size={16} color="#b02a37" />}
             {' '}{job.status === 'running' ? `Running — ${job.stage}` : job.status === 'done' ? 'Done — audit clean' : job.status === 'audit_failed' ? 'Audit failed — nothing published' : 'Failed'}
           </h3>
+          {job.status === 'running' && (
+            <ProgressBar
+              label="Exam engine"
+              pct={job.progress ? job.progress.pct : null}
+              stage={job.progress ? job.progress.stage : 'Starting…'}
+              seconds={job.startedAt ? Math.max(0, Math.round((Date.now() - new Date(job.startedAt).getTime()) / 1000)) : undefined}
+            />
+          )}
           {job.result?.datesheets && (
             <ScrollX className="rsp-x">
             <table className="ep-table">

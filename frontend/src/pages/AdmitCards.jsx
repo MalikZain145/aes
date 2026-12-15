@@ -24,6 +24,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { PageHeader } from '../components/ui';
 import { downloadFile } from '../api/download';
+import ProgressBar from '../components/ProgressBar';
 import './generate.css';
 import './datesheet.css';
 
@@ -391,14 +392,14 @@ export default function AdmitCards() {
             </button>
 
             {generating && (
-              <div className="ac-counter">
-                <span className="ac-counter-num">
-                  {progress.toLocaleString()}{total ? ` / ${total.toLocaleString()}` : ''}
-                </span>
-                <span className="ac-counter-lbl">
-                  {total ? 'admit cards prepared' : 'setting up…'}
-                </span>
-              </div>
+              <ProgressBar
+                label="Generating admit cards"
+                pct={total ? (progress / total) * 100 : null}
+                right={total ? `${progress.toLocaleString()} / ${total.toLocaleString()}` : ''}
+                stage={!total ? 'Seating every student in the exam rooms…'
+                  : progress >= total ? 'Finishing the seating plans and identification sheets…'
+                    : 'Preparing admit cards…'}
+              />
             )}
           </motion.div>
 
@@ -818,6 +819,7 @@ function SpecialExamPanel({ datesheets: sheets, campusLine, includeLabs, onDone 
   const [roomMode, setRoomMode] = useState('selective');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(0);
+  const [doneOf, setDoneOf] = useState(0);
   const [regFile, setRegFile] = useState(null);
   useEffect(() => { if (!datesheets.some((d) => d._id === dsId)) setDsId(datesheets[0]?._id || ''); }, [datesheets]); // eslint-disable-line
   useEffect(() => {
@@ -838,10 +840,14 @@ function SpecialExamPanel({ datesheets: sheets, campusLine, includeLabs, onDone 
     if (!dsId) return;
     if (roomMode === 'selective' && !picked.length) { toast.error('Tick at least one room, or choose "Use all rooms".'); return; }
     if (roomsShort) { toast.error('The chosen rooms cannot seat every student. Add the suggested rooms first.'); return; }
-    setBusy(true); setDone(0);
+    setBusy(true); setDone(0); setDoneOf(0);
     const token = (window.crypto?.randomUUID?.() || `t${Date.now()}${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, '');
     const poll = setInterval(async () => {
-      try { const p = await api.get(`/generate/admit-cards/progress/${token}`); if (typeof p.data.done === 'number') setDone(p.data.done); } catch { /* ignore */ }
+      try {
+        const p = await api.get(`/generate/admit-cards/progress/${token}`);
+        if (typeof p.data.done === 'number') setDone((d) => Math.max(d, p.data.done));
+        if (p.data.total) setDoneOf(p.data.total);
+      } catch { /* ignore */ }
     }, 500);
     try {
       const form = new FormData();
@@ -887,6 +893,14 @@ function SpecialExamPanel({ datesheets: sheets, campusLine, includeLabs, onDone 
         </button>
         {ds && <span style={{ fontSize: 12, color: 'var(--muted)' }}>{ds.meta?.startDate} → {ds.meta?.endDate} · {ds.summary?.papers} papers</span>}
       </div>
+      {busy && (
+        <ProgressBar
+          label="Generating admit cards — special exam"
+          pct={doneOf ? (done / doneOf) * 100 : null}
+          right={doneOf ? `${done.toLocaleString()} / ${doneOf.toLocaleString()}` : ''}
+          stage={!doneOf ? 'Seating the students in the exam rooms…' : done >= doneOf ? 'Finishing the seating plan and identification sheets…' : 'Preparing admit cards…'}
+        />
+      )}
     </div>
   );
 }

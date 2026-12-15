@@ -12,6 +12,7 @@ import { useToast } from '../context/ToastContext';
 import { PageHeader, Modal } from '../components/ui';
 import { downloadFile } from '../api/download';
 import DatesheetEditor from './DatesheetEditor';
+import { JobProgressBar } from '../components/ProgressBar';
 import './generate.css';
 import './datesheet.css';
 
@@ -905,6 +906,7 @@ export default function DateSheets() {
               ? <span className="gen-btn-label"><Loader2 size={17} className="spin" /> Generating…</span>
               : <><Sparkles size={17} /> {selectedDepts.length > 0 ? (separateDepts ? `Generate ${selectedDepts.length} datesheet(s)` : 'Generate combined datesheet') : 'Generate datesheet'}</>}
           </button>
+          <JobProgressBar match={/generate\/datesheet/} label="Generating date sheet" active={generating} />
         </motion.div>
 
         {/* ── Live preview + result ── */}

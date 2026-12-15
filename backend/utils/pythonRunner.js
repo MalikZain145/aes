@@ -112,17 +112,36 @@ async function exportDatabaseToJson() {
  * Resolves with { code, stdout, stderr } on completion, or rejects with
  * { notFound: true } if the command itself doesn't exist (ENOENT).
  */
-function trySpawn(cmd, script, args, timeoutMs) {
+// "@@PROGRESS <pct> <stage>" lines on stderr (scheduler/progress.py) → onProgress({ pct, stage }).
+// They are removed from the stderr the caller sees, so error messages stay clean.
+function progressSplitter(onProgress) {
+  let buf = '';
+  return (chunk) => {
+    buf += chunk;
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    let keep = '';
+    for (const ln of lines) {
+      const m = ln.match(/^@@PROGRESS (\d{1,3}) ?(.*)$/);
+      if (m) { try { onProgress({ pct: Math.min(100, Number(m[1])), stage: m[2].trim() }); } catch { /* optional */ } }
+      else keep += `${ln}\n`;
+    }
+    return keep;
+  };
+}
+
+function trySpawn(cmd, script, args, timeoutMs, onProgress) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(cmd, [script, ...args], { cwd: SCHEDULER_DIR });
+      child = spawn(cmd, [script, ...args], { cwd: SCHEDULER_DIR, env: onProgress ? { ...process.env, ABASYN_PROGRESS: '1' } : process.env });
     } catch (e) {
       return reject({ notFound: true, err: e });
     }
 
     let stdout = '';
     let stderr = '';
+    const split = onProgress ? progressSplitter(onProgress) : null;
 
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
@@ -130,7 +149,7 @@ function trySpawn(cmd, script, args, timeoutMs) {
     }, timeoutMs);
 
     child.stdout.on('data', (d) => (stdout += d.toString()));
-    child.stderr.on('data', (d) => (stderr += d.toString()));
+    child.stderr.on('data', (d) => (stderr += split ? split(d.toString()) : d.toString()));
 
     child.on('error', (err) => {
       clearTimeout(timer);
@@ -154,14 +173,14 @@ function trySpawn(cmd, script, args, timeoutMs) {
  * launches is cached for subsequent runs.
  * Resolves with { code, stdout, stderr }.
  */
-async function runPython(script, args, { timeoutMs = 300000 } = {}) {
+async function runPython(script, args, { timeoutMs = 300000, onProgress = null } = {}) {
   const candidates = RESOLVED_PYTHON ? [RESOLVED_PYTHON] : pythonCandidates();
   const tried = [];
 
   for (const cmd of candidates) {
     tried.push(cmd);
     try {
-      const result = await trySpawn(cmd, script, args, timeoutMs);
+      const result = await trySpawn(cmd, script, args, timeoutMs, onProgress);
       if (RESOLVED_PYTHON !== cmd) {
         RESOLVED_PYTHON = cmd; // cache the winner
         console.log(`✓ Using Python command: "${cmd}"`);

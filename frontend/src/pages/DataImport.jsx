@@ -5,6 +5,7 @@ import {
   Database, Users, BookOpen, Layers, FileWarning, Trash2, GraduationCap, XCircle, Info, Table, Lock, Search,
 } from 'lucide-react';
 import api, { errMsg } from '../api/client';
+import { JobProgressBar } from '../components/ProgressBar';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/ui';
 import './dataimport.css';
@@ -178,6 +179,7 @@ export default function DataImport() {
           </button>
         )}
       </div>
+      <JobProgressBar match={/dataset\/upload/} label="Importing data" active={uploading} />
 
       {replace && (
         <div className="di-warning">

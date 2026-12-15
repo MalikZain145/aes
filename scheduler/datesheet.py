@@ -37,6 +37,16 @@ import argparse
 from datetime import datetime, timedelta
 from pathlib import Path
 from collections import defaultdict
+try:
+    import progress as _progress            # live progress bar in the web app (no-op when run by hand)
+except Exception:                            # pragma: no cover
+    class _progress:                         # type: ignore
+        @staticmethod
+        def report(*a, **k): pass
+        class Ticker:
+            def __init__(self, *a, **k): pass
+            def start(self): return self
+            def stop(self, *a, **k): pass
 
 import pandas as pd
 from reportlab.lib.pagesizes import A4, landscape
@@ -2865,6 +2875,10 @@ def export_schedule_json(schedule, dates, slots, meta, out_path):
     return sched_path
 
 
+def exam_type_is_finals_flag(config):
+    return "final" in str(config.get("exam_type") or "").lower()
+
+
 def run(config: dict) -> dict:
     """
     config keys:
@@ -2951,6 +2965,7 @@ def run(config: dict) -> dict:
     program_level = config.get("program_level") or "Undergraduate"
 
     # ---- load courses ------------------------------------------------------
+    _progress.report(4, "Reading courses and student registrations")
     if config.get("dataset_xlsx"):
         courses = load_courses(Path(config["dataset_xlsx"]))
     elif config.get("data_json"):
@@ -3066,6 +3081,7 @@ def run(config: dict) -> dict:
         FIRST_SLOT_PREFIXES = None
 
     # ---- merges + units ----------------------------------------------------
+    _progress.report(10, "Applying merges and grouping papers")
     # BUILT-IN English rule (exam office): English-I (SS104) and English-III (SS211)
     # ALWAYS share ONE slot — same day, same time. A student only ever sits ONE
     # English level in a term, so SS104 and SS211 share no students → co-slotting them
@@ -3133,6 +3149,8 @@ def run(config: dict) -> dict:
     cap_per_cell = total_seats if total_seats and total_seats > 0 else None
     # give the big BS model more time; small cohorts converge fast
     _cpsat_time = int(config.get("cpsat_time_limit") or (300 if len(units) > 150 else 90))
+    _ptick = _progress.Ticker(15, 84, f"Placing {len(units)} papers in the best days and slots",
+                              _cpsat_time * (1.6 if exam_type_is_finals_flag(config) else 1.0)).start()
     used_cpsat = False
     unplaced = []
     if config.get("use_cpsat", True):
@@ -3255,6 +3273,7 @@ def run(config: dict) -> dict:
                         tgt.append(u)
 
     # ---- final clash removal + count --------------------------------------
+    _ptick.stop("Checking clashes")
     # CP-SAT and the per-day column mask (BTech) each place papers in already-valid
     # cells with 0 clashes; the greedy clash/gap/balance passes below assume every
     # slot is usable on every day and would move papers into disallowed cells (and
@@ -3274,6 +3293,7 @@ def run(config: dict) -> dict:
     student_clashes = _slot_clash_count(schedule)
 
     # ---- CROSS-COHORT clash resolution (avoid_clash_schedules) -------------
+    _progress.report(87, "Checking clashes with the other date sheets")
     # Feed other datesheets' schedules (with their per-course students). Any paper
     # in THIS datesheet whose students already sit a shared paper (same real
     # date+slot) in another datesheet is moved to a free, clash-free slot. This is
@@ -3460,6 +3480,7 @@ def run(config: dict) -> dict:
         # optional "Instructions" text printed under the table (BS sheets)
         "footer_note": str(config.get("footer_note") or "").strip(),
     }
+    _progress.report(91, "Writing the date sheet PDF")
     generate_pdf(schedule, dates, slots, meta, out_path)
 
     # ---- clash statistics for the report ----------------------------------
@@ -3523,6 +3544,7 @@ def run(config: dict) -> dict:
 
     # ---- generate the companion analysis report ---------------------------
     report_path = None
+    _progress.report(95, "Writing the clash report")
     if config.get("report", True):
         rp = out_path.rsplit(".", 1)[0] + "_Report.pdf"
         try:

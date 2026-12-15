@@ -338,6 +338,19 @@ async function buildFixedGenEd(bsSchedulePaths, cohortTest) {
 
 // Build + run ONE datesheet (for a given data_json + department set) and create
 // its GeneratedFile record. BTech-only jobs get the 3:00-4:30 single daily slot.
+/**
+ * Live progress for the page's progress bar (background jobs only).
+ * part / parts: this run's share of the whole request (e.g. BS = 1 of 2, B.Tech = 2 of 2).
+ */
+function jobProgress(req, part = 0, parts = 1, label = '') {
+  if (!req || !req.job) return null;
+  return ({ pct, stage }) => {
+    const overall = Math.round(((part + Math.min(100, pct) / 100) / Math.max(1, parts)) * 100);
+    req.job.progress({ pct: Math.min(99, overall), stage: label ? `${label} — ${stage}` : stage });
+  };
+}
+exports._jobProgress = jobProgress;
+
 async function runDatesheetJob(base, dataJson, deptKeys, labelOverride, avoidSchedules, fixedCourses, splits) {
   const isBtech = deptKeys.length === 1 && deptKeys[0] === 'btech';
   // Shared gen-ed courses (also in the BS/other datesheets) live ONLY in BS — the
@@ -424,7 +437,7 @@ async function runDatesheetJob(base, dataJson, deptKeys, labelOverride, avoidSch
   fs.writeFileSync(configPath, JSON.stringify(config));
   // Large combined datesheets (hundreds of courses, student clash-free) can run
   // well past the 5-min default — give plenty of headroom so they don't time out.
-  const { code, stdout, stderr } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 60 * 60 * 1000 });
+  const { code, stdout, stderr } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 60 * 60 * 1000, onProgress: base.onProgress || null });
   let result = {};
   const lastLine = stdout.trim().split('\n').filter(Boolean).pop() || '{}';
   try { result = JSON.parse(lastLine); } catch { result = {}; }
@@ -1011,6 +1024,7 @@ exports.generateDatesheet = async (req, res) => {
       const records = [];
       const errors = [];
       const tmp = [];
+      const runs = (bsJobs.length ? 1 : 0) + (btRegs.length ? 1 : 0);
       try {
         // ALL BS papers are solved in ONE model (one student never double-booked across
         // department PDFs); department selection only splits the OUTPUT into PDFs.
@@ -1018,6 +1032,7 @@ exports.generateDatesheet = async (req, res) => {
           const { path: fp, courseCount } = writeStudentCohortExport(raw, 'bs', null, 'bs');
           tmp.push(fp);
           if (courseCount) {
+            base.onProgress = jobProgress(req, 0, runs, runs > 1 ? 'BS' : '');
             try {
               if (bsJobs.length === 1 && bsJobs[0].codes === null) {
                 const { record } = await runDatesheetJob(base, fp, bsJobs[0].depts, bsJobs[0].label);
@@ -1047,6 +1062,7 @@ exports.generateDatesheet = async (req, res) => {
           const { path: fp, courseCount } = writeStudentCohortExport(raw, 'btech', null, 'btech');
           tmp.push(fp);
           if (courseCount) {
+            base.onProgress = jobProgress(req, bsJobs.length ? 1 : 0, runs, runs > 1 ? 'B.Tech' : '');
             try {
               const { record } = await runDatesheetJob(base, fp, ['btech'], undefined);
               records.push(record);
@@ -1119,7 +1135,7 @@ exports.generateDatesheet = async (req, res) => {
     configPath = path.join(OUTPUT_DIR, `dsconfig_${stamp}.json`);
     fs.writeFileSync(configPath, JSON.stringify(config));
 
-    const { code, stdout } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 60 * 60 * 1000 });
+    const { code, stdout } = await runPython(path.join(SCHEDULER_DIR, 'datesheet.py'), ['--config', configPath], { timeoutMs: 60 * 60 * 1000, onProgress: jobProgress(req) });
 
     // datesheet.py prints a JSON result line
     let result = {};
