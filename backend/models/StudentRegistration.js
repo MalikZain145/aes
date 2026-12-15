@@ -24,6 +24,18 @@ const studentRegistrationSchema = new mongoose.Schema(
 
     // Uppercased short course codes the student is enrolled in, e.g. ["CS313","MT201"]
     courses: { type: [String], default: [] },
+
+    // The student's SECTION in each course (ERP student course list), e.g. { CS313: "A", MT201: "B" }.
+    // A course with no entry has no known section (older reports had none).
+    sections: { type: mongoose.Schema.Types.Mixed, default: {} },
+
+    // Department, e.g. "Department of Computing", and the ERP status ("enroll").
+    department: { type: String, default: '', trim: true },
+    status: { type: String, default: '', trim: true },
+
+    // Courses listed for the student from ANOTHER term (e.g. Spring 2026 in a Fall 2026 list):
+    // kept for the record, never scheduled. [{ code, term, section, name }]
+    otherTerm: { type: [mongoose.Schema.Types.Mixed], default: [] },
   },
   { timestamps: true }
 );

@@ -68,11 +68,17 @@ exports.list = async (req, res) => {
     if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
     return String(a.studentId).localeCompare(String(b.studentId));
   });
-  const items = rows.slice((pg - 1) * lim, pg * lim).map((r) => ({
-    studentId: r.studentId, name: r.name, program: r.program, batch: r.batch,
-    // each course as { code, name } so the UI shows the code WITH its title
-    courses: (r.courses || []).map((c) => ({ code: c, name: nameOf[up(c)] || '' })),
-  }));
+  const items = rows.slice((pg - 1) * lim, pg * lim).map((r) => {
+    const sec = {};
+    for (const [k, v] of Object.entries(r.sections || {})) sec[up(k)] = String(v || '').toUpperCase();
+    return {
+      studentId: r.studentId, name: r.name, program: r.program, batch: r.batch, department: r.department || '',
+      // each course as { code, name, section } so the UI shows the code WITH its title and section
+      courses: (r.courses || []).map((c) => ({ code: c, name: nameOf[up(c)] || '', section: sec[up(c)] || '' })),
+      // courses listed for the student from another term (kept for the record, not exams this term)
+      otherTerm: (r.otherTerm || []).map((o) => ({ code: o.code, term: o.term, section: o.section || '', name: o.name || '' })),
+    };
+  });
   res.json({ items, total, page: pg, pages: Math.ceil(total / lim) });
 };
 
@@ -188,8 +194,8 @@ async function sectionFor(code, batchId, student) {
         const Course = require('../models/Course');
         const rows = await Course.find({ active: true, component: { $ne: 'Lab' }, code: up(code) })
           .select('code section programBatch programBatches erpEnrolled enrolled').lean();
-        const regs = await StudentRegistration.find({ courses: up(code) }).select('studentId program batch courses').lean();
-        const me = { studentId: String(student.studentId), program: student.program, batch: student.batch, courses: [up(code)] };
+        const regs = await StudentRegistration.find({ courses: up(code) }).select('studentId program batch courses sections').lean();
+        const me = { studentId: String(student.studentId), program: student.program, batch: student.batch, courses: [up(code)], sections: student.sections || {} };
         const plan = require('../utils/sectionPlan').planSections(rows, [...regs.filter((r) => String(r.studentId) !== me.studentId), me]);
         const L = plan.get(`${me.studentId}|${up(code)}`);
         if (L && secs.includes(L)) return L;
@@ -263,6 +269,16 @@ exports.editCourse = async (req, res) => {
     ? cur.filter((c) => c !== code)
     : action === 'add' ? [...cur, code]
       : cur.map((c) => (c === code ? newCode : c));
+  // the section map follows: a removed/renamed course loses its old section; a seat found
+  // in a section records that section for the new course
+  if (student.sections && typeof student.sections === 'object') {
+    const secs = { ...student.sections };
+    if (action !== 'add') delete secs[code];
+    const target = action === 'add' ? code : action === 'edit' ? newCode : null;
+    if (target && spot && spot.section) secs[target] = spot.section;
+    student.sections = secs;
+    student.markModified('sections');
+  }
   await student.save();
   // enrollment of the course(s) involved follows the registration at once
   try { await require('../utils/enrollment').recomputeEnrollment([code, newCode].filter(Boolean)); } catch (e) { console.error('enrollment:', e.message); }

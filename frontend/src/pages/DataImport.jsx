@@ -109,8 +109,9 @@ export default function DataImport() {
           After every import you get a report of the columns that were read and the ones that are missing.
         </p>
         {[
+          ['ERP student course list with sections', ['Department/Center', 'Academic Program', 'Code (Reg No)', 'Name', 'Student Status', 'Registered Courses']],
           ['Student-wise registration report', ['Student ID', 'Student Name', 'Academic Program', 'Batch Intake', 'Courses with Names']],
-          ['ERP class list', ['Code', 'Name', 'Academic Term', 'Primary Faculty', 'Enrolled Students', 'Program Batch']],
+          ['ERP class list / teacher allocation', ['Code', 'Name', 'Academic Term', 'Primary Faculty', 'Enrolled Students', 'Program Batch (optional)']],
           ['Course-wise enrolment report', ['Course Code', 'Course Title', 'Credit Hours', 'Enrolled Students', 'Meta Details']],
           ['Timetable dataset', ['Code', 'Name', 'Class Section', 'Academic Term', 'Primary Faculty', 'Enrolled Students', 'Component', 'Program Batch', 'Credit Hours']],
         ].map(([label, cols]) => (
@@ -184,7 +185,7 @@ export default function DataImport() {
       {replace && (
         <div className="di-warning">
           <AlertTriangle size={16} />
-          <span>Replace mode is on — the course list is rebuilt from this file and students not in it are removed. Teachers already set on courses are kept.</span>
+          <span>Replace mode is on — every old course and student registration is deleted and rebuilt from this file. For a teacher-allocation / class-list file the teacher list is replaced too: no old teacher is carried onto the new classes, and teachers not in the file are retired (their Faculty ID and login are kept, but they leave the teacher list and invigilation). Import the student course list AFTER it, without Replace.</span>
         </div>
       )}
 
@@ -211,6 +212,8 @@ export default function DataImport() {
               <DiStat icon={FileWarning} value={result.coursesSkipped} label="Already in system" />
               <DiStat icon={Users} value={result.teachersFilled || 0} label="Missing teachers filled" />
               <DiStat icon={Lock} value={(result.teachersKept || 0) + (result.teachersLocked || 0)} label="Teachers kept" />
+              {result.teachersRetired ? <DiStat icon={Users} value={result.teachersRetired} label="Old teachers retired" /> : null}
+              {result.registrationsCreated || result.registrationsUpdated ? <DiStat icon={GraduationCap} value={(result.registrationsCreated || 0) + (result.registrationsUpdated || 0)} label="Students imported" /> : null}
             </div>
             {result.replaced && (
               <div className="di-result-note"><Trash2 size={14} /> Existing data was replaced.</div>
@@ -404,8 +407,17 @@ function ImportPreview({ p }) {
       </div>
       <ul style={{ fontSize: 13, margin: '10px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>
         <li>{st.unchanged || 0} students unchanged · {st.notInFileKept || 0} students not in this file {p.replace ? <b>will be removed (replace mode)</b> : 'are kept as they are'}.</li>
-        <li>{c.existing || 0} courses already in the system keep their data.</li>
-        <li><b>{(t.kept || 0) + (t.locked || 0)} course teachers are kept</b> even though the file names someone else or nobody{t.locked ? ` (${t.locked} set by hand and locked)` : ''}.</li>
+        {p.replace && p.teachersRetired != null && p.report && p.report.shape === 'classlist' ? (
+          <>
+            <li><b>Every old course and registration is deleted</b>; the classes and their teachers come only from this file.</li>
+            <li><b>{p.teachersRetired} old teacher{p.teachersRetired === 1 ? '' : 's'} not in this file will be retired</b> (kept on record, removed from the teacher list and invigilation).</li>
+          </>
+        ) : (
+          <>
+            <li>{c.existing || 0} courses already in the system keep their data.</li>
+            <li><b>{(t.kept || 0) + (t.locked || 0)} course teachers are kept</b> even though the file names someone else or nobody{t.locked ? ` (${t.locked} set by hand and locked)` : ''}.</li>
+          </>
+        )}
       </ul>
       <PreviewList title="Teachers that will be filled" rows={t.filledList} note="These courses have no teacher yet; the file's teacher is taken." />
       <PreviewList title="Teachers kept (file differs)" rows={t.keptList} note="The course already has a teacher, so it stays. Change it on the Courses page if the file is right." />

@@ -59,6 +59,9 @@ const courseSchema = new mongoose.Schema(
     noExam: { type: Boolean, default: false },
     // Excluded from the TIMETABLE (FYP/thesis/internship/dissertation — no class slot).
     noTimetable: { type: Boolean, default: false },
+    // made from the student course list because the class list (teacher allocation) did
+    // not have this class yet — replaced when the class list is imported
+    fromRegistrations: { type: Boolean, default: false },
 
     active: { type: Boolean, default: true },
   },

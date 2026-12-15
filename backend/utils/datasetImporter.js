@@ -266,6 +266,131 @@ function parseStudentWise(rows) {
   return { courses: finalCourses, teachers: [], studentRegistrations };
 }
 
+// ── ERP student course list WITH SECTIONS (one row per registered course) ──────
+// Columns: Department/Center | Academic Program | Code (= Registration No) | Name |
+// Student Status | Registered Courses. The student's cells are filled on their FIRST
+// row only; the next rows (blank) belong to the same student. Each course line is
+//   "<RegNo>-<CODE>-<Offered term>-<Program>-<Batch intake>-[Section-]<X>-<Course name>"
+// e.g. "10007-OT215-Fall 26-BSOT-Spring 25-Section-A-Operating Room Skills-II (Lab)",
+//      "10009-SS106-Fall 26-BSENG-Spring 25-A-Pakistan Foreign Policy",
+//      "10034-SS218-Fall 26-CC-Computing-Fall 26-Section-A-Introduction to Psychology".
+// The program part may itself contain "-" (CC-Computing, PHARM-D), so the line is read
+// from both ends: code + term from the left, batch + section from the right.
+const TERM_WORD = { FALL: 'Fall', FA: 'Fall', FL: 'Fall', F: 'Fall', SPRING: 'Spring', SP: 'Spring', SG: 'Spring', S: 'Spring', SUMMER: 'Summer', SU: 'Summer', SM: 'Summer', WINTER: 'Winter', W: 'Winter' };
+// the code may carry a part number ("MG499-II" Research Thesis II) — read as MG499, like the class list
+const REG_HEAD = /^(.+?)-\s*([A-Za-z]{2,6}\s?\d{3,4}[A-Za-z]?)(?:-(?:I{1,3}|IV|V))?\s*-\s*((?:Fall|Spring|Summer|Winter)\s*\d{2,4})\s*-(.+)$/i;
+const REG_TAIL = /^(.*?)-\s*((?:Fall|Spring|Summer|Winter)\s*\d{2,4}|(?:SP|FA|FL|SG|SU|SM|F|S)\s*\d{2,4})\s*-\s*(?:Section\s*-?\s*)?([A-Za-z])\s*-\s*(.+)$/i;
+const REG_TAIL_NOBATCH = /^(.*?)-\s*Section\s*-?\s*([A-Za-z])\s*-\s*(.+)$/i;
+const looksLikeRegLine = (v) => REG_HEAD.test(norm(v));
+
+// "Spring 25" / "SP25" / "F24" / "Fall 2026" → "Spring 2025"
+function termLabel(tok) {
+  const m = norm(tok).match(/^([A-Za-z]+)\s*(\d{2,4})$/);
+  if (!m) return norm(tok);
+  const w = TERM_WORD[m[1].toUpperCase()] || m[1];
+  const y = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
+  return `${w} ${y}`;
+}
+const stripDeptNo = (s) => norm(s).replace(/\s*-\s*\d{1,3}\s*$/, '').trim();
+
+function parseRegLine(raw) {
+  const s = norm(raw);
+  const h = s.match(REG_HEAD);
+  if (!h) return null;
+  const out = { sid: norm(h[1]), code: extractCode(h[2].replace(/\s+/g, '')), term: termLabel(h[3]), prog: '', intake: '', section: '', name: '' };
+  const rest = h[4];
+  let t = rest.match(REG_TAIL);
+  if (t) { out.prog = norm(t[1]); out.intake = termLabel(t[2]); out.section = t[3].toUpperCase(); out.name = norm(t[4]); return out; }
+  t = rest.match(REG_TAIL_NOBATCH);
+  if (t) { out.prog = norm(t[1]); out.section = t[2].toUpperCase(); out.name = norm(t[3]); return out; }
+  out.name = norm(rest);
+  return out;
+}
+
+const INACTIVE_STATUS = /withdraw|drop|cancel|struck|left|freez|suspend|expel|graduat|alumni/i;
+
+function parseErpRegistrations(rows) {
+  const lines = [];             // every course line with its student
+  let cur = null; let inactive = 0; let unread = 0; const unreadEx = [];
+  for (const row of rows) {
+    const sid = norm(row['Student ID']);
+    if (sid) {
+      cur = {
+        sid, name: norm(row['Student Name']), program: stripDeptNo(row['Academic Program']),
+        department: stripDeptNo(row.Department), status: norm(row['Student Status']),
+      };
+      if (cur.status && INACTIVE_STATUS.test(cur.status)) inactive++;
+    }
+    const cell = norm(row['Registered Courses']);
+    if (!cell || !cur) continue;
+    if (cur.status && INACTIVE_STATUS.test(cur.status)) continue;
+    const p = parseRegLine(cell);
+    if (!p || !/^[A-Z]{2,6}\d{3,4}/.test(p.code)) { unread++; if (unreadEx.length < 3) unreadEx.push(cell.slice(0, 60)); continue; }
+    lines.push({ ...p, st: cur });
+  }
+  // the CURRENT term = the term most course lines belong to (e.g. Fall 2026);
+  // lines of other terms are kept with the student but are not exams this term
+  const tc = new Map();
+  for (const l of lines) tc.set(l.term, (tc.get(l.term) || 0) + 1);
+  const term = [...tc.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+
+  const students = new Map();   // sid → registration
+  const groups = new Map();     // CODE|SECTION|component → course record
+  const common = (p) => /^(cc\b|general)/i.test(p);
+  for (const l of lines) {
+    let r = students.get(l.st.sid);
+    if (!r) {
+      r = { studentId: l.st.sid, name: l.st.name, program: l.st.program, department: l.st.department, status: l.st.status,
+        courses: [], sections: {}, otherTerm: [], _intakes: new Map(), _all: new Map() };
+      students.set(l.st.sid, r);
+    }
+    if (l.intake) {
+      const m = common(l.prog) ? r._all : r._intakes;
+      m.set(l.intake, (m.get(l.intake) || 0) + 1);
+    }
+    if (l.term !== term) { r.otherTerm.push({ code: l.code, term: l.term, section: l.section, name: l.name }); continue; }
+    if (!r.courses.includes(l.code)) r.courses.push(l.code);
+    if (l.section) r.sections[l.code] = l.section;
+    const component = /\(\s*lab\s*\)\s*$/i.test(l.name) ? 'Lab' : 'Lecture';
+    const key = `${l.code}|${l.section}|${component}`;
+    let g = groups.get(key);
+    if (!g) { g = { code: l.code, section: l.section, component, names: new Map(), students: new Set(), batches: new Map() }; groups.set(key, g); }
+    g.names.set(l.name, (g.names.get(l.name) || 0) + 1);
+    g.students.add(l.st.sid);
+    r._groupsHint = true;
+  }
+  const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const studentRegistrations = [];
+  for (const r of students.values()) {
+    const intake = top(r._intakes) || top(r._all);
+    r.batch = [r.program, intake].filter(Boolean).join(' ');
+    const { _intakes, _all, _groupsHint, ...keep } = r;
+    studentRegistrations.push(keep);
+  }
+  const batchOf = new Map(studentRegistrations.map((r) => [r.studentId, r.batch]));
+  const progOf = new Map(studentRegistrations.map((r) => [r.studentId, r.program]));
+  const all = [...groups.values()];
+  const lectureCodes = new Set(all.filter((g) => g.component === 'Lecture').map((g) => g.code));
+  const courses = all.map((g) => {
+    for (const sid of g.students) { const b = batchOf.get(sid); if (b) g.batches.set(b, (g.batches.get(b) || 0) + 1); }
+    const name = top(g.names).replace(/\s*\(\s*lab\s*\)\s*$/i, g.component === 'Lab' ? ' (Lab)' : '').trim() || g.code;
+    const programBatches = [...g.batches.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b);
+    const programBatch = programBatches[0] || '';
+    const program = progOf.get([...g.students][0]) || '';
+    let department = ''; try { department = resolveDepartment(g.code, name, program) || ''; } catch { department = ''; }
+    let level = 'UG'; try { level = isPostgradCode(g.code) ? 'PG' : 'UG'; } catch { level = 'UG'; }
+    return {
+      fullCode: `${g.code}-${g.section || 'X'}-${g.component}`, code: g.code, name, component: g.component, section: g.section,
+      programBatch, programBatches, program, academicTerm: term, teacher: 'TBA', enrolled: g.students.size,
+      creditHours: null, department, level, fromRegistrations: true,
+      noExam: g.component === 'Lab' ? !lectureCodes.has(g.code) || NON_EXAM_RE.test(name) : NON_EXAM_RE.test(name),
+      noTimetable: NON_CLASS_RE.test(name),
+    };
+  });
+  const otherTerms = [...tc.entries()].filter(([t]) => t !== term).map(([t, n]) => ({ term: t, lines: n }));
+  return { courses, teachers: [], studentRegistrations, regMeta: { term, otherTerms, inactive, unread, unreadEx } };
+}
+
 // ── ERP class-list parser (odoocms.class export) ────────────────────────────
 // One row per class: "CS313-Fall 26-01-Section-A-lecture" | name | term | faculty |
 // enrolled | "BSCS-Fall 24". Sections are taken EXACTLY as written (never invented):
@@ -467,6 +592,19 @@ const SCHEMAS = {
     ],
     known: ['s no', 'sr no', 'section', 'semester', 'term', 'academic term'],
   },
+  erpregs: {
+    label: 'ERP student course list with sections (one row per registered course)',
+    fields: [
+      { key: 'Student ID', required: true, aliases: ['code', 'student id', 'reg no', 'registration no', 'registration number', 'roll no', 'student code'],
+        impact: 'Students cannot be read.' },
+      { key: 'Student Name', aliases: ['name', 'student name', 'full name'], impact: 'Students are saved without names.' },
+      { key: 'Academic Program', aliases: ['academic program', 'academic programme', 'program', 'programme'], impact: "Each student's program is unknown." },
+      { key: 'Department', aliases: ['department/center', 'department / center', 'department', 'center', 'centre'], impact: 'Departments are worked out from the program.' },
+      { key: 'Student Status', aliases: ['student status', 'status'], impact: 'Every student is taken as enrolled.' },
+      { key: 'Registered Courses', required: true, aliases: ['registered courses', 'registered course', 'courses'], impact: 'No courses can be read.' },
+    ],
+    known: ['s no', 'sr no'],
+  },
   classlist: {
     label: 'ERP class list (one row per class)',
     fields: [
@@ -475,9 +613,9 @@ const SCHEMAS = {
       { key: 'Academic Term', aliases: ['academic term', 'term'], impact: 'Academic term is left blank.' },
       { key: 'Primary Faculty', required: true, aliases: ['primary faculty', 'faculty', 'teacher', 'instructor'], impact: 'Teachers are unknown (TBA) — no teacher clash checks and no invigilation conflict-of-interest checks.' },
       { key: 'Enrolled Students', aliases: ['enrolled students', 'enrolled', 'strength', 'students'], impact: 'Section sizes are 0 and the batches sitting in each section are unknown.' },
-      { key: 'Program Batch', required: true, aliases: ['program batch', 'programme batch', 'batch'], impact: 'Programs and batches of each section are unknown.' },
+      { key: 'Program Batch', aliases: ['program batch', 'programme batch', 'batch'], impact: 'The batches of each section are taken from the student course list (import it too).' },
     ],
-    known: ['s no', 'sr no'],
+    known: ['s no', 'sr no', 'class section'],
   },
   coursewise: {
     label: 'Course-wise enrolment report',
@@ -529,13 +667,17 @@ function detectShapeMapped(headers) {
   const ch = headers.map(canonH);
   const m = {};
   for (const [k, s] of Object.entries(SCHEMAS)) m[k] = mapColumns(s, headers).map;
+  // ERP student course list: "Registered Courses" + the reg no in a "Code" column
+  if (m.erpregs['Registered Courses'] && m.erpregs['Student ID'] && !m.student['Student ID'] && ch.includes('code')) return 'erpregs';
   if (m.student['Courses with Names']) return 'student';
   // Student ID + a course-code column on each row (and no class/teacher columns)
   if (m.studentcourse['Student ID'] && m.studentcourse['Course Code'] && !m.classlist['Primary Faculty']) {
     const cc = canonH(m.studentcourse['Course Code']);
     if (cc !== 'code' || ch.includes('student id') || ch.some((h) => h.includes('reg'))) return 'studentcourse';
   }
-  if (m.classlist.Code && m.classlist['Primary Faculty'] && m.classlist['Program Batch'] && !m.timetable.Component) return 'classlist';
+  // ERP class list / teacher allocation ("CS106-Fall 26-01-Section-B-lecture" + Primary Faculty);
+  // Program Batch is optional (the teacher-allocation export has none)
+  if (m.classlist.Code && m.classlist['Primary Faculty'] && !m.timetable.Component) return 'classlist';
   const literalCourse = ch.some((h) => h.includes('course code') || h.includes('course title'));
   if (literalCourse && (m.coursewise['Meta Details'] || m.coursewise['Enrolled Students'])) return 'coursewise';
   if (m.timetable.Component || (m.timetable.Code && m.timetable.Name && ch.includes('code') && ch.includes('name'))) return 'timetable';
@@ -627,6 +769,16 @@ function checkRows(shape, rows) {
     if (badEntries) notes.push({ reason: `Course entries that could not be read as "CODE - Name - Credit" (e.g. ${badEx.map((x) => `"${x}"`).join(', ')})`, count: badEntries, rows: [] });
     const dup = [...seen.values()].filter((c) => c > 1).length;
     if (dup) notes.push({ reason: 'Students listed in more than one row (their courses were merged)', count: dup, rows: [] });
+  } else if (shape === 'erpregs') {
+    let cur = '';
+    for (const r of rows) {
+      if (filled(r['Student ID'])) cur = norm(r['Student ID']);
+      const cell = norm(r['Registered Courses']);
+      if (!cell) { if (filled(r['Student ID'])) addSkip(notes, 'Student with no registered course', r); continue; }
+      if (!cur) { addSkip(skipped, 'Course line before any student', r); continue; }
+      if (!parseRegLine(cell)) { addSkip(skipped, 'Course line could not be read', r); continue; }
+      used++;
+    }
   } else if (shape === 'studentcourse') {
     for (const r of rows) {
       if (!norm(r['Student ID'])) { addSkip(skipped, 'No Student ID', r); continue; }
@@ -693,6 +845,16 @@ function buildReport({ sheetName, sheetNames, headerRow, shape, headers, map, ro
     noTimetable: c.filter((x) => x.noTimetable).length,
   };
   const warnings = [];
+  if (result.regMeta) {
+    const rm = result.regMeta;
+    data.term = rm.term;
+    data.sectionsTagged = regs.reduce((n, r) => n + Object.keys(r.sections || {}).length, 0);
+    for (const o of rm.otherTerms) {
+      chk.notes.push({ reason: `${o.lines} course line(s) belong to ${o.term}, not ${rm.term} — kept with each student, but they are not exams this term`, count: o.lines, rows: [] });
+    }
+    if (rm.inactive) chk.notes.push({ reason: 'Students whose status is not enrolled (skipped)', count: rm.inactive, rows: [] });
+    if (rm.unread) chk.notes.push({ reason: `Course lines that could not be read (e.g. ${rm.unreadEx.map((x) => `"${x}"`).join(', ')})`, count: rm.unread, rows: [] });
+  }
   for (const m of missing) if (m.required) warnings.push(`Required column "${m.field}" is missing: ${m.impact}`);
   for (const f of found) if (f.required && f.filledRows === 0) warnings.push(`Column "${f.column}" is present but empty in every row.`);
   return {
@@ -721,14 +883,21 @@ function parseDataset(xlsxPath) {
     const { rows, headerRow } = readRows(sh);
     if (!rows.length) continue;
     const headers = Object.keys(rows[0]);
-    const shape = detectShapeMapped(headers);
+    let shape = detectShapeMapped(headers);
+    if (shape === 'student') {
+      const cm = mapColumns(SCHEMAS.erpregs, headers).map;
+      const col = cm['Registered Courses'];
+      const first = col ? rows.map((r) => r[col]).find((v) => filled(v)) : null;
+      if (first && looksLikeRegLine(first) && cm['Student ID']) shape = 'erpregs';
+    }
     tried.push({ sheet: nm, headerRow: headerRow + 1, columns: headers.filter((h) => !/^__empty/i.test(h)) });
     if (shape !== 'unknown') { pick = { nm, sheet: sh, rows, headerRow, headers, shape }; break; }
   }
   if (!pick) {
     if (!tried.length) throw new Error('The dataset is empty.');
     const err = new Error(
-      'Unrecognised columns. Expected a "Courses with Names" column (student ' +
+      'Unrecognised columns. Expected Code / Name / Registered Courses (ERP student course list), ' +
+      'a "Courses with Names" column (student ' +
       'registration export), Student ID + Course Code on every row (student-course list), ' +
       'Code/Name/Component columns (timetable format), ' +
       'Code/Primary Faculty/Program Batch (ERP class list), or ' +
@@ -758,7 +927,8 @@ function parseDataset(xlsxPath) {
     }
     const grouped = [...by.values()].map(({ _c, ...o }) => ({ ...o, 'Courses with Names': [..._c.values()].join(', ') }));
     result = parseStudentWise(grouped);
-  } else if (shape === 'student') result = parseStudentWise(rows);
+  } else if (shape === 'erpregs') result = parseErpRegistrations(rows);
+  else if (shape === 'student') result = parseStudentWise(rows);
   else if (shape === 'classlist') result = parseClassList(rows);
   else if (shape === 'timetable') result = parseTimetable(rows);
   else {
@@ -793,4 +963,4 @@ function parseDataset(xlsxPath) {
   return result;
 }
 
-module.exports = { parseDataset, parseStudentWise, parseTimetable, parseClassList, SECTION_LIMIT, SCHEMAS };
+module.exports = { parseDataset, parseStudentWise, parseTimetable, parseClassList, parseErpRegistrations, parseRegLine, SECTION_LIMIT, SCHEMAS };

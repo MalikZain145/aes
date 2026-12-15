@@ -109,14 +109,17 @@ export default function StudentCourses() {
         <ScrollX className="table-wrap">
           <table className="data-table">
             <thead>
-              <tr><th style={{ width: 90 }}>Reg No</th><th style={{ width: 170 }}>Name</th><th style={{ width: 150 }}>Program</th><th>Registered courses</th></tr>
+              <tr><th style={{ width: 90 }}>Reg No</th><th style={{ width: 170 }}>Name</th><th style={{ width: 170 }}>Program / Batch</th><th>Registered courses (with section)</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.studentId}>
                   <td style={{ fontWeight: 700 }}>{r.studentId}</td>
                   <td>{r.name || '—'}</td>
-                  <td style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>{r.program || '—'}</td>
+                  <td style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>
+                    {r.program || '—'}
+                    {r.batch && r.batch !== r.program && <div style={{ fontSize: 11.5 }}>{r.batch.replace(r.program, '').trim() || r.batch}</div>}
+                  </td>
                   <td>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {(r.courses || []).map((c) => {
@@ -138,7 +141,9 @@ export default function StudentCourses() {
                         }
                         return (
                           <span key={code} className="course-chip" title={cname} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--surface-2,#f2f8f5)', border: '1px solid var(--border)', borderRadius: 8, padding: '3px 8px', fontSize: 12.5 }}>
-                            <b>{code}</b>{cname ? <span style={{ color: 'var(--text-faint)' }}>— {cname}</span> : null}
+                            <b>{code}</b>
+                            {c.section && <span title={`Section ${c.section}`} style={{ fontSize: 11, fontWeight: 700, padding: '0 6px', borderRadius: 6, background: 'var(--ink-50, #e8f3ed)', color: 'var(--ink-700, #0b4a2e)' }}>Sec {c.section}</span>}
+                            {cname ? <span style={{ color: 'var(--text-faint)' }}>— {cname}</span> : null}
                             <button className="icon-btn" title="Edit — type the new course code, its name attaches automatically" disabled={!!busy} onClick={() => setEdit({ reg: r.studentId, code, value: code })}><Pencil size={12} /></button>
                             <button className="icon-btn" title="Delete course" disabled={!!busy} onClick={() => setConfirm({ reg: r.studentId, code })}>
                               {isBusy ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} color="#c53030" />}
@@ -147,6 +152,11 @@ export default function StudentCourses() {
                         );
                       })}
                       {(r.courses || []).length === 0 && <span style={{ color: 'var(--text-faint)', fontSize: 12.5 }}>— none —</span>}
+                      {(r.otherTerm || []).length > 0 && (
+                        <span style={{ flexBasis: '100%', fontSize: 11.5, color: 'var(--text-faint)' }} title="Listed for this student from another term — not an exam this term">
+                          Other terms: {r.otherTerm.map((o) => `${o.code}${o.section ? ` (${o.section})` : ''} · ${o.term}`).join(', ')}
+                        </span>
+                      )}
                       {adding && adding.reg === r.studentId ? (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'var(--surface-2,#f2f8f5)', border: '1px solid var(--brass,#198754)', borderRadius: 8, padding: '2px 6px' }}>
                           <input autoFocus className="input" style={{ height: 26, width: 104, fontSize: 12 }} placeholder="Course code"

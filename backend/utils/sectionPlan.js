@@ -1,6 +1,8 @@
 /**
  * sectionPlan.js — which section (A/B/C…) each student of a multi-section course sits in.
  *
+ * 0. the student's OWN section from the ERP student course list (registration.sections)
+ *    always wins, when the class list has that section for the course;
  * The ERP class list (odoocms.class) names every section's PROGRAM BATCH
  * ("CS313 … Section-A" → BSCS-Fall 24, "Section-B" → BSSE-Fall 24). So:
  *   1. a student whose program + intake matches exactly one section → that section;
@@ -49,8 +51,14 @@ const progKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 /**
  * courses: lecture rows [{ code, section, programBatches:[…], erpEnrolled|enrolled }]
- * students: [{ studentId, program, batch, courses:[CODE…] }]
+ * students: [{ studentId, program, batch, courses:[CODE…], sections?:{ CODE: letter } }]
  */
+const ownSection = (st, code) => {
+  const m = st && st.sections;
+  if (!m || typeof m !== 'object') return '';
+  for (const [k, v] of Object.entries(m)) if (up(k) === code) return up(v);
+  return '';
+};
 function planSections(courses, students) {
   // ── sections per code (only letters the class list writes, with students) ──
   const secs = new Map();   // CODE → Map(letter → { batches:Set('ABBR|TERM'), target })
@@ -123,6 +131,9 @@ function planSections(courses, students) {
     const most = (cands) => cands.reduce((best, L) => (left.get(L) > left.get(best) ? L : best), cands[0]);
     const unmatched = [];
     for (const st of studs) {
+      // the section the ERP gave this student
+      const own = ownSection(st, code);
+      if (own && m.has(own)) { out.set(`${st.studentId}|${code}`, own); left.set(own, left.get(own) - 1); continue; }
       const k = `${progKey(st.program)}|${st._term}`;
       const cands = letters.filter((L) => keys.get(L).has(k));
       if (!cands.length) { unmatched.push(st); continue; }
@@ -154,7 +165,7 @@ async function studentSectionMap() {
   const StudentRegistration = require('../models/StudentRegistration');
   const courses = await Course.find({ active: true, component: { $ne: 'Lab' } })
     .select('code section programBatch programBatches erpEnrolled enrolled').lean();
-  const students = await StudentRegistration.find({}).select('studentId program batch courses').lean();
+  const students = await StudentRegistration.find({}).select('studentId program batch courses sections').lean();
   const map = Object.fromEntries(planSections(courses, students));
   // exam-office corrections ("9841 is in MG403-B"): Setting 'section-overrides'
   // { "SID|CODE": "B" } — applied when the student is registered and the section exists
