@@ -19,6 +19,10 @@ const { logActivity } = require('../utils/logger');
 
 const up = (s) => String(s || '').trim().toUpperCase();
 const norm = (s) => String(s == null ? '' : s).replace(/[^a-z0-9]/gi, '').toLowerCase();
+// a teacher teaches a class when they are its teacher OR one of the section's teachers
+// (an ERP section with two teachers: "T1 / T2" — both mark attendance for it)
+const teaches = (c, nameSet) => nameSet.has(norm(c.teacher))
+  || String(c.sectionTeachers || '').split(/\s*\/\s*/).some((t) => t && nameSet.has(norm(t)));
 const digits = (s) => String(s == null ? '' : s).replace(/\D/g, '');
 
 // The signed-in teacher's display name(s) to match against Course.teacher.
@@ -51,7 +55,7 @@ exports.myCourses = async (req, res) => {
   const all = await Course.find({ active: true }).lean();
   const mine = user.role === 'admin'
     ? all
-    : all.filter((c) => nameSet.has(norm(c.teacher)));
+    : all.filter((c) => teaches(c, nameSet));
 
   // registered counts per code (+ per program), from StudentRegistration
   const regs = await StudentRegistration.find({}).select('courses program').lean();
@@ -99,7 +103,7 @@ exports.roster = async (req, res) => {
   if (user.role !== 'admin') {
     const nameSet = new Set(names.map(norm));
     const teaches = await Course.findOne({ code, teacher: { $exists: true } }).lean()
-      ? (await Course.find({ code }).lean()).some((c) => nameSet.has(norm(c.teacher)))
+      ? (await Course.find({ code }).lean()).some((c) => teaches(c, nameSet))
       : false;
     if (!teaches) return res.status(403).json({ error: 'You do not teach this course.' });
   }

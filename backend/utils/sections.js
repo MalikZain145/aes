@@ -24,7 +24,7 @@ async function courseSections() {
   for (const c of rows) {
     const code = String(c.code || '').trim().toUpperCase();
     const sec = String(c.section || '').trim().toUpperCase();
-    if (!code || !/^[A-Z]$/.test(sec)) continue;
+    if (!code || !/^[A-Z][A-Z0-9 ]{0,19}$/.test(sec)) continue;
     // a section the ERP class list shows with nobody in it is not a section
     if (c.erpEnrolled === 0 && !(c.programBatches || []).length) continue;
     if (!m.has(code)) m.set(code, new Set());

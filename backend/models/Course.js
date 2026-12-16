@@ -47,6 +47,9 @@ const courseSchema = new mongoose.Schema(
     teacher: { type: String, default: 'TBA', trim: true },
     // Set by hand on the Courses page → no import ever changes it (utils/courseMerge).
     teacherLocked: { type: Boolean, default: false },
+    // a section the ERP lists under one letter with two or more teachers: all of them,
+    // most students first ("T1 / T2") — printed on admit cards and tags for that section
+    sectionTeachers: { type: String, default: '' },
     // where the teacher came from: 'import' (a file filled it) or 'manual'
     teacherSource: { type: String, default: '' },
 

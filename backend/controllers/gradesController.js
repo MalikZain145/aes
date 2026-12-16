@@ -34,6 +34,11 @@ async function currentTerm() {
   return t ? t.name : '';
 }
 
+// a teacher teaches a class when they are its teacher OR one of the section's teachers
+// (an ERP section with two teachers: "T1 / T2" — both mark attendance for it)
+const teaches = (c, nameSet) => nameSet.has(norm(c.teacher))
+  || String(c.sectionTeachers || '').split(/\s*\/\s*/).some((t) => t && nameSet.has(norm(t)));
+
 async function teacherNamesFor(req) {
   const u = await User.findById(req.user.id).lean();
   if (!u) return { user: null, names: [] };
@@ -69,7 +74,7 @@ async function authoriseClass(req, key) {
   if (!courses.length) return { error: [404, 'Course not found.'] };
   if (user.role !== 'admin') {
     const set = new Set(names.map(norm));
-    const ok = courses.some((c) => set.has(norm(c.teacher)) && (c.component || 'Lecture') === key.component
+    const ok = courses.some((c) => teaches(c, set) && (c.component || 'Lecture') === key.component
       && (!key.section || !c.section || up(c.section) === key.section));
     if (!ok) return { error: [403, 'You do not teach this class.'] };
   }

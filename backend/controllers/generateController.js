@@ -1958,7 +1958,7 @@ exports.generateTags = async (req, res) => {
     const teacherBySec = {};     // 'CODE|A' → that section's teacher (DB)
     const teachersByCode = {};   // code → [teacher, enrolled] of EVERY section (DB)
     try {
-      const all = await Course.find({ active: true }).select('code section teacher enrolled component erpEnrolled').lean();
+      const all = await Course.find({ active: true }).select('code section teacher sectionTeachers enrolled component erpEnrolled').lean();
       // the paper belongs to the LECTURE: lab rows (ERP class list has both) never put the
       // lab instructor or a lab-only section on the envelope — unless a course has no lecture
       const hasLec = new Set(all.filter((c) => c.component !== 'Lab').map((c) => String(c.code || '').toUpperCase()));
@@ -1971,7 +1971,7 @@ exports.generateTags = async (req, res) => {
         (secByCode[cd] = secByCode[cd] || new Set()).add(String(c.section || '').toUpperCase());
         const tn = cleanT(c.teacher);
         if (tn) (teachersByCode[cd] = teachersByCode[cd] || []).push([tn, Number(c.enrolled) || 0]);
-        if (tn && c.section) teacherBySec[`${cd}|${String(c.section).toUpperCase()}`] = tn;
+        if (tn && c.section) teacherBySec[`${cd}|${String(c.section).toUpperCase()}`] = c.sectionTeachers ? joinTeachers([c.sectionTeachers]) : tn;
       }
     } catch { /* ignore */ }
     // Envelope teacher = every section teacher of the course from the DB (most-enrolled

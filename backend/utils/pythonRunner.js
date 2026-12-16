@@ -88,6 +88,7 @@ async function exportDatabaseToJson() {
       level: c.level || 'UG',
       department: c.department || '',
       teacher: c.teacher || 'TBA',
+      sectionTeachers: c.sectionTeachers || '',
       enrolled: c.enrolled || 0,
       creditHours: c.creditHours != null ? c.creditHours : 3,
     })),

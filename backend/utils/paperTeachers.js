@@ -16,7 +16,7 @@ const up = (s) => String(s || '').trim().toUpperCase();
 
 async function paperTeacherMaps() {
   const Course = require('../models/Course');
-  const all = await Course.find({ active: true }).select('code name section teacher enrolled erpEnrolled component').lean();
+  const all = await Course.find({ active: true }).select('code name section teacher sectionTeachers enrolled erpEnrolled component').lean();
   const hasLec = new Set(all.filter((c) => c.component !== 'Lab').map((c) => up(c.code)));
   const rows = all.filter((c) => (c.component === 'Lab' ? !hasLec.has(up(c.code)) : true));
   const votes = {}; const bySec = {}; const names = {};
@@ -28,9 +28,9 @@ async function paperTeacherMaps() {
     const w = Math.max(1, Number(c.erpEnrolled != null ? c.erpEnrolled : c.enrolled) || 0);
     (votes[code] = votes[code] || {})[t] = (votes[code][t] || 0) + w;
     const L = up(c.section);
-    if (/^[A-Z]$/.test(L)) {
+    if (/^[A-Z][A-Z0-9 ]{0,19}$/.test(L)) {
       const k = `${code}|${L}`;
-      if (!bySec[k] || w > bySec[k].w) bySec[k] = { t, w };
+      if (!bySec[k] || w > bySec[k].w) bySec[k] = { t: String(c.sectionTeachers || '').trim() || t, w };
     }
   }
   const byCode = Object.fromEntries(Object.entries(votes).map(([code, v]) => [code,

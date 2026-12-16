@@ -362,9 +362,15 @@ function parseErpRegistrations(rows) {
     r._groupsHint = true;
   }
   const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  // The batch on a course line is the CLASS's batch. A student repeating a course sits with a
+  // junior batch, never an older one — so the student's own intake is the OLDEST batch among
+  // the classes of their own program (common "CC-" / general classes only as a fallback).
+  const TERM_ORDER = { Spring: 1, Summer: 2, Fall: 3, Winter: 4 };
+  const termRank = (t) => { const m = String(t).match(/^(\w+)\s+(\d{4})$/); return m ? Number(m[2]) * 10 + (TERM_ORDER[m[1]] || 0) : Infinity; };
+  const oldest = (m) => [...m.keys()].sort((a, b) => termRank(a) - termRank(b))[0] || '';
   const studentRegistrations = [];
   for (const r of students.values()) {
-    const intake = top(r._intakes) || top(r._all);
+    const intake = oldest(r._intakes) || oldest(r._all);
     r.batch = [r.program, intake].filter(Boolean).join(' ');
     const { _intakes, _all, _groupsHint, ...keep } = r;
     studentRegistrations.push(keep);
@@ -398,9 +404,168 @@ function parseErpRegistrations(rows) {
 // enrolled | "BSCS-Fall 24". Sections are taken EXACTLY as written (never invented):
 // every class with the same code + letter + component is one Course row; its program
 // batches are kept (programBatches) so students sit with the section of their batch.
+// ── ERP class list with the student list of every class ─────────────────────
+//   Code | Name | … | Program Batch | Primary Faculty | Enrolled Students | Student
+//   "CS106-Fall 26-01-Section-B-lecture" …                               | "11595 - Ahmad Hussain"
+//                                                                        | "11594 - Siraj Ud Din" …
+// Sections exactly as the ERP writes them — nothing invented, nothing renumbered:
+// every class of a course with the same section letter is ONE section (SS118 written
+// three times as "Section-A" = section A, its students added up); different letters
+// are never joined. A class and its lab share the section. Each student keeps the
+// section they are listed in.
+function parseClassRoster(rows, col) {
+  const cCode = col.code; const cName = col.name; const cStu = col.student; const cEn = col['enrolled students'] || col.enrolled;
+  const cPB = col['program batch']; const cFac = col['primary faculty']; const cTerm = col['academic term'];
+  const cDept = col['program batch/department/center'] || col['department/center'] || col.department;
+  const cProg = col['program batch/program'] || col['academic program'] || col.program;
+  const strip = (v) => norm(v).replace(/\s*-\s*(?:GP-)?\d{1,3}\s*$/i, '').trim();
+  // "…-01-Section-B-lecture" → B ; "…-04-B-lab" → B ; "…-Section B CE-lecture" → B ; "…-Section-Technology-lecture" → ''
+  // "…-01-Section-B-lecture" → B ; "…-04-B-lab" → B ; "…-Section B CE-lecture" → B ;
+  // "…-Section-Technology -lecture" → Technology (written as is) ; no section → ''
+  const letterOf = (raw) => {
+    const m = raw.match(/-\s*Section\s*-?\s*([^-]+?)\s*-\s*(?:lecture|lab)$/i);
+    if (m) { const t = m[1].trim(); const L = t.match(/^([A-Za-z])(?:\s|$)/); return L ? L[1].toUpperCase() : t; }
+    const n = raw.match(/-\s*([A-Za-z])\s*-\s*(?:lecture|lab)$/i);
+    return n ? n[1].toUpperCase() : '';
+  };
+  const classKeyOf = (raw) => raw.replace(/\s*-\s*(lecture|lab)\s*$/i, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const classes = new Map();   // raw class code → class
+  let cur = null; let studentLines = 0; let joinedRows = 0; const teacherSeen = new Map();
+  for (const row of rows) {
+    const raw = norm(row[cCode]);
+    if (raw) {
+      const m = raw.match(/-\s*(lecture|lab)\s*$/i);
+      if (!m) { cur = null; continue; }   // a "Fall 2026 (1086)" group heading
+      const key = raw.replace(/\s+/g, ' ').toUpperCase();
+      cur = classes.get(key);
+      if (cur) joinedRows++;
+      else {
+        cur = { raw, code: extractCode(raw), component: /lab/i.test(m[1]) ? 'Lab' : 'Lecture', letter: letterOf(raw), classKey: classKeyOf(raw),
+          name: norm(row[cName]).replace(/\s*\(\d+(?:\.\d+)?\)\s*$/, '').replace(/\s*\(\d\+\d\)\s*$/, '').trim(), term: norm(row[cTerm]),
+          pbs: [], dept: strip(row[cDept]), prog: strip(row[cProg]), fac: null, facN: -1, facs: new Map(), erp: 0, students: new Map() };
+        classes.set(key, cur);
+      }
+      const pb = norm(row[cPB]); const en = parseInt(row[cEn], 10) || 0;
+      cur.erp += en;
+      if (pb && !cur.pbs.includes(pb)) cur.pbs.push(pb);
+      const fac = parseFaculty(row[cFac]);
+      if (fac.name && fac.name !== 'TBA' && en > cur.facN) { cur.fac = fac; cur.facN = en; }
+      // one class line per program batch — each line can name its own teacher
+      if (fac.name && fac.name !== 'TBA') {
+        cur.facs.set(fac.name, (cur.facs.get(fac.name) || 0) + Math.max(1, en));
+        if (!teacherSeen.has(fac.name)) teacherSeen.set(fac.name, fac);
+      }
+      if (!cur.dept) cur.dept = strip(row[cDept]);
+      if (!cur.prog) cur.prog = strip(row[cProg]);
+    }
+    const st = norm(row[cStu]);
+    if (st && cur) {
+      const sm = st.match(/^\s*([^\s].*?)\s*-\s*(.+)$/);
+      const sid = (sm ? sm[1] : st).replace(/[.\s]+$/, '').trim();   // "11444." → 11444
+      if (sid) { cur.students.set(sid, sm ? norm(sm[2]) : ''); studentLines++; }
+    }
+  }
+  const all = [...classes.values()];
+
+  // the section is the letter written in the class code (no renumbering)
+  const labelOf = new Map();   // code|classKey → label
+  for (const c of all) labelOf.set(`${c.code}|${c.classKey}`, c.letter);
+  const perSec = new Map();
+  for (const c of all) { const k = `${c.code}|${c.letter}|${c.component}`; if (!perSec.has(k)) perSec.set(k, new Set()); perSec.get(k).add(c.classKey); }
+  const renumbered = [...perSec.values()].filter((x) => x.size > 1).reduce((n, x) => n + x.size, 0);
+
+  const teacherMap = new Map();
+  const lectureCodes = new Set(all.filter((c) => c.component === 'Lecture').map((c) => c.code));
+  const courseRows = new Map();   // fullCode → course
+  for (const c of all) {
+    const section = labelOf.get(`${c.code}|${c.classKey}`) || '';
+    const fullCode = `${c.code}-${section || 'X'}-${c.component}`;
+    for (const f of [c.fac, ...[...c.facs.keys()].map((n) => teacherSeen.get(n))]) if (f && !teacherMap.has(f.name)) teacherMap.set(f.name, { name: f.name, email: f.email || '', facultyId: f.facultyId || '' });
+    let g = courseRows.get(fullCode);
+    if (!g) {
+      g = { fullCode, code: c.code, name: c.name || c.code, component: c.component, section, programBatch: c.pbs[0] || '', programBatches: [],
+        program: c.pbs[0] ? pbToProgram(c.pbs[0]) : '', academicTerm: c.term, teacher: c.fac ? c.fac.name : 'TBA', enrolled: 0, creditHours: null,
+        erpClass: c.raw, _students: new Set(), _tv: new Map() };
+      courseRows.set(fullCode, g);
+    }
+    for (const sid of c.students.keys()) g._students.add(sid);
+    for (const pb of c.pbs) if (!g.programBatches.includes(pb)) g.programBatches.push(pb);
+    if (!g.erpClass.split(' | ').includes(c.raw)) g.erpClass += ` | ${c.raw}`;
+    // the section's teacher = the one teaching most of its students
+    for (const [n, w] of c.facs) g._tv.set(n, (g._tv.get(n) || 0) + w);
+    if (g._tv.size) {
+      const ts = [...g._tv].sort((x, y) => y[1] - x[1]).map(([t]) => t);
+      g.teacher = ts[0];                                   // the faculty portal's owner of the class
+      g.sectionTeachers = ts.length > 1 ? ts.join(' / ') : '';
+    }
+    g.enrolled = g._students.size || Math.max(g.enrolled, c.erp);
+  }
+  const lectureNoExam = new Set([...courseRows.values()].filter((c) => c.component === 'Lecture' && NON_EXAM_RE.test(c.name)).map((c) => c.code));
+  const courses = [...courseRows.values()].map(({ _students, _tv, ...c }) => {
+    let department = ''; try { department = resolveDepartment(c.code, c.name, c.program) || ''; } catch { department = ''; }
+    let level = 'UG'; try { level = isPostgradCode(c.code) ? 'PG' : 'UG'; } catch { level = 'UG'; }
+    return { ...c, department, level,
+      noExam: c.component === 'Lab' ? (!lectureCodes.has(c.code) || lectureNoExam.has(c.code)) : NON_EXAM_RE.test(c.name),
+      noTimetable: NON_CLASS_RE.test(c.name) };
+  });
+
+  // students: every class they are listed in
+  const termOf = (pb) => { const t = String(pb || '').replace(/\s+/g, ' ').trim().match(/((?:Fall|Spring|Summer|Winter|SP|FA|FL|SG|SU|SM|F|S)\s*\d{2,4})\s*$/i); return t ? termLabel(t[1]) : ''; };
+  const TERM_ORDER = { Spring: 1, Summer: 2, Fall: 3, Winter: 4 };
+  const rank = (t) => { const m = String(t).match(/^(\w+)\s+(\d{4})$/); return m ? Number(m[2]) * 10 + (TERM_ORDER[m[1]] || 0) : Infinity; };
+  const common = (c) => /^(postgraduate|common)/i.test(c.prog) || c.pbs.every((pb) => /^\s*cc\b/i.test(pb));
+  const stud = new Map();
+  for (const c of all) {
+    const label = labelOf.get(`${c.code}|${c.classKey}`) || '';
+    for (const [sid, nm] of c.students) {
+      if (!stud.has(sid)) stud.set(sid, { name: nm, cls: [] });
+      const x = stud.get(sid); if (!x.name && nm) x.name = nm;
+      x.cls.push({ c, label });
+    }
+  }
+  let twoSections = 0; const twoEx = [];
+  const studentRegistrations = [];
+  for (const [sid, x] of stud) {
+    const courses = []; const sections = {}; const lectureSec = {};
+    for (const { c, label } of x.cls) {
+      if (!courses.includes(c.code)) courses.push(c.code);
+      if (!label) continue;
+      if (c.component === 'Lecture') {
+        if (lectureSec[c.code] && lectureSec[c.code] !== label) { twoSections++; if (twoEx.length < 3) twoEx.push(`${sid} ${c.code} ${lectureSec[c.code]}/${label}`); continue; }
+        lectureSec[c.code] = label; sections[c.code] = label;
+      } else if (!sections[c.code]) sections[c.code] = label;
+    }
+    for (const [k, v] of Object.entries(lectureSec)) sections[k] = v;   // the lecture's section wins over a lab's
+    // own program = the program of most of the student's own (non-common) classes;
+    // own intake = the OLDEST batch among those classes (a repeater joins junior batches, never older ones)
+    const own = x.cls.filter(({ c }) => !common(c));
+    const pool = own.length ? own : x.cls;
+    const pc = new Map(); for (const { c } of pool) if (c.prog) pc.set(c.prog, (pc.get(c.prog) || 0) + 1);
+    let program = [...pc.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    const mine = pool.filter(({ c }) => !program || c.prog === program);
+    const terms = mine.flatMap(({ c }) => c.pbs.filter((pb) => !/^\s*cc\b/i.test(pb)).map(termOf)).filter(Boolean);
+    const intake = terms.sort((a, b) => rank(a) - rank(b))[0] || '';
+    const dept = (mine.find(({ c }) => c.dept) || pool.find(({ c }) => c.dept) || { c: {} }).c.dept || '';
+    if (/^postgraduate/i.test(program)) {
+      const abbr = (mine.flatMap(({ c }) => c.pbs).find((pb) => !/^\s*cc\b/i.test(pb)) || '').replace(/\s*-\s*[^-]*$/, '').trim();
+      program = abbr ? `${abbr} (Postgraduate)` : program;
+    }
+    studentRegistrations.push({ studentId: sid, name: x.name, program, department: dept, batch: [program, intake].filter(Boolean).join(' '), courses, sections });
+  }
+  return {
+    courses, teachers: [...teacherMap.values()], studentRegistrations, classList: true,
+    regMeta: { term: all[0]?.term || '', otherTerms: [], inactive: 0, unread: 0, unreadEx: [],
+      roster: { classes: all.length, joinedRows, renumbered, studentLines, twoSections, twoEx } },
+  };
+}
+
 function parseClassList(rows) {
   const col = {};
-  Object.keys(rows[0]).forEach((k) => { col[k.toLowerCase().trim()] = k; });
+  for (const r of rows.slice(0, 50)) Object.keys(r).forEach((k) => { if (!col[k.toLowerCase().trim()]) col[k.toLowerCase().trim()] = k; });
+  // ERP class list WITH the students of every class (one "Student" line per student
+  // under the class line): every class stays its own section and every student keeps
+  // exactly the section they are listed in.
+  if (col.student && rows.some((r) => !filled(r[col.code]) && filled(r[col.student]))) return parseClassRoster(rows, col);
   const cEn = col['enrolled students'] || col['enrolled'];
   const groups = new Map();   // fullCode → merged row
   const teacherMap = new Map();
@@ -451,12 +616,15 @@ function parseClassList(rows) {
     if (pb && enrolled > 0 && !g.programBatches.includes(pb)) g.programBatches.push(pb);
     if (enrolled > g._best) { g._best = enrolled; g.name = name; if (pb) { g.programBatch = pb; g.program = pbToProgram(pb); } }
     if (fac.name && fac.name !== 'TBA' && enrolled > g._bestT) { g._bestT = enrolled; g.teacher = fac.name; }
+    if (fac.name && fac.name !== 'TBA') { g._tv = g._tv || new Map(); g._tv.set(fac.name, (g._tv.get(fac.name) || 0) + Math.max(1, enrolled)); }
   }
   const all = [...groups.values()];
   const lectureCodes = new Set(all.filter((c) => c.component === 'Lecture').map((c) => c.code));
   const lectureNoExam = new Set(all.filter((c) => c.component === 'Lecture' && NON_EXAM_RE.test(c.name)).map((c) => c.code));
   const courses = all.map((c) => {
-    const { _best, _bestT, ...rest } = c;
+    const { _best, _bestT, _tv, ...rest } = c;
+    // one section letter taught by two or more teachers: all of them ("T1 / T2", most students first)
+    if (_tv && _tv.size > 1) rest.sectionTeachers = [rest.teacher, ...[..._tv].sort((x, y) => y[1] - x[1]).map(([t]) => t).filter((t) => t !== rest.teacher)].join(' / ');
     let department = ''; try { department = resolveDepartment(c.code, c.name, c.program) || ''; } catch { department = ''; }
     let level = 'UG'; try { level = isPostgradCode(c.code) ? 'PG' : 'UG'; } catch { level = 'UG'; }
     return {
@@ -616,8 +784,10 @@ const SCHEMAS = {
       { key: 'Primary Faculty', required: true, aliases: ['primary faculty', 'faculty', 'teacher', 'instructor'], impact: 'Teachers are unknown (TBA) — no teacher clash checks and no invigilation conflict-of-interest checks.' },
       { key: 'Enrolled Students', aliases: ['enrolled students', 'enrolled', 'strength', 'students'], impact: 'Section sizes are 0 and the batches sitting in each section are unknown.' },
       { key: 'Program Batch', aliases: ['program batch', 'programme batch', 'batch'], impact: 'The batches of each section are taken from the student course list (import it too).' },
+      { key: 'Student', aliases: ['students/student', 'students / student', 'student', 'students', 'enrolled student'],
+        impact: 'No student list per class — students come from a separate student course list.' },
     ],
-    known: ['s no', 'sr no', 'class section'],
+    known: ['s no', 'sr no', 'class section', 'program batch/department/center', 'program batch/program'],
   },
   coursewise: {
     label: 'Course-wise enrolment report',
@@ -790,7 +960,10 @@ function checkRows(shape, rows) {
   } else if (shape === 'classlist') {
     for (const r of rows) {
       const raw = norm(r.Code);
-      if (!/-(lecture|lab)$/i.test(raw)) { addSkip(skipped, 'Not a class row (heading / group total)', r); continue; }
+      if (!/-(lecture|lab)$/i.test(raw)) {
+        if (!raw && norm(r.Student)) { used++; continue; }   // a student line under its class
+        addSkip(skipped, 'Not a class row (heading / group total)', r); continue;
+      }
       used++;
       const fac = norm(r['Primary Faculty']);
       if (!fac || /^tba$/i.test(fac)) addSkip(notes, 'Class without a teacher (TBA)', r);
@@ -856,6 +1029,14 @@ function buildReport({ sheetName, sheetNames, headerRow, shape, headers, map, ro
     }
     if (rm.inactive) chk.notes.push({ reason: 'Students whose status is not enrolled (skipped)', count: rm.inactive, rows: [] });
     if (rm.unread) chk.notes.push({ reason: `Course lines that could not be read (e.g. ${rm.unreadEx.map((x) => `"${x}"`).join(', ')})`, count: rm.unread, rows: [] });
+    if (rm.roster) {
+      const ro = rm.roster;
+      data.studentLines = ro.studentLines;
+      chk.notes.push({ reason: `Student lines read from the class lists (every student keeps the section they are listed in)`, count: ro.studentLines, rows: [] });
+      if (ro.renumbered) chk.notes.push({ reason: 'Classes written more than once with the same section letter (e.g. SS118 Section-A three times) — counted as one section, students added up', count: ro.renumbered, rows: [] });
+      if (ro.joinedRows) chk.notes.push({ reason: 'Class lines repeated for another program batch — read as the same class', count: ro.joinedRows, rows: [] });
+      if (ro.twoSections) chk.notes.push({ reason: `Students listed in two sections of one course — the first is used (e.g. ${ro.twoEx.join(', ')})`, count: ro.twoSections, rows: [] });
+    }
   }
   for (const m of missing) if (m.required) warnings.push(`Required column "${m.field}" is missing: ${m.impact}`);
   for (const f of found) if (f.required && f.filledRows === 0) warnings.push(`Column "${f.column}" is present but empty in every row.`);

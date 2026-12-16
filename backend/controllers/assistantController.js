@@ -74,7 +74,7 @@ async function loadKB() {
   const Course = require('../models/Course');
   const [teachersDb, coursesDb, dsc] = await Promise.all([
     Teacher.find({}).select('name aliases designation facultyId allowInvigilation isVisiting listYellow active').lean(),
-    Course.find({ active: true }).select('code name section teacher component erpEnrolled').lean(),
+    Course.find({ active: true }).select('code name section teacher sectionTeachers component erpEnrolled').lean(),
     datesheetCourses(),
   ]);
 
@@ -115,7 +115,7 @@ async function loadKB() {
     if (!t || /^(tba|no teacher)$/i.test(t)) continue;
     if (!lecturersOf.has(code)) lecturersOf.set(code, new Set());
     lecturersOf.get(code).add(t);
-    if (/^[A-Z]$/.test(up(c.section))) sectionTeacher.set(`${code}|${up(c.section)}`, t);
+    if (/^[A-Z][A-Z0-9 ]{0,19}$/.test(up(c.section))) sectionTeacher.set(`${code}|${up(c.section)}`, String(c.sectionTeachers || '').trim() || t);
   }
   const personKey = (n) => NLU.skel(String(n || '').replace(/\b(mr|mrs|ms|miss|dr|engr|prof|syed|hafiz)\b\.?/gi, ' ')).replace(/ /g, '');
   const teachers = []; const byKey = new Map();

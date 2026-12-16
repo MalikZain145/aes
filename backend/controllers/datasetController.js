@@ -61,8 +61,25 @@ exports.uploadDataset = async (req, res) => {
       else if (m.action === 'locked') { plan.teacherLockedCount++; note(plan.teacherLocked, row); }
     }
     const regIds = [...new Set(studentRegistrations.map((r) => String(r.studentId || '').trim()).filter(Boolean))];
-    const curRegs = regIds.length ? await StudentRegistration.find({ studentId: { $in: regIds } }).select('studentId name program batch courses sections').lean() : [];
+    const curRegs = regIds.length ? await StudentRegistration.find({ studentId: { $in: regIds } }).select('studentId name program batch department courses sections').lean() : [];
     const curRegBy = new Map(curRegs.map((r) => [String(r.studentId), r]));
+    // A class list with students has no program / intake per student (only per class):
+    // a student already on record keeps the program, batch and department the ERP
+    // student file gave; only new students get the ones read from their classes.
+    if (parsed.regMeta && parsed.regMeta.roster) {
+      let kept = 0;
+      for (const r of studentRegistrations) {
+        const cur = curRegBy.get(String(r.studentId || '').trim());
+        if (!cur || !cur.program || !cur.batch) continue;
+        r.program = cur.program; r.batch = cur.batch;
+        if (cur.department) r.department = cur.department;
+        kept++;
+      }
+      if (report && kept) {
+        report.rows = report.rows || {};
+        (report.rows.notes = report.rows.notes || []).push({ reason: 'Students already on record — their program and batch are kept (the class list does not give them)', count: kept, rows: [] });
+      }
+    }
     const sameList = (a, b) => { const x = [...(a || [])].map(String).sort(); const y = [...(b || [])].map(String).sort(); return x.length === y.length && x.every((v, i) => v === y[i]); };
     let sNew = 0; let sChanged = 0; let sSame = 0;
     const seenReg = new Set();
@@ -213,7 +230,7 @@ exports.uploadDataset = async (req, res) => {
     }
     const existingDocs = replace ? [] : await Course.find({ fullCode: { $in: courses.map((c) => c.fullCode) } }).select('fullCode teacher teacherLocked').lean();
     const existing = new Map(existingDocs.map((c) => [c.fullCode, c]));
-    const newDocs = []; const queued = new Set(); const fills = [];
+    const newDocs = []; const queued = new Set(); const fills = []; const secT = [];
     for (const r of courses) {
       if (queued.has(r.fullCode)) { cSkipped++; continue; }
       const ex = existing.get(r.fullCode);
@@ -222,6 +239,8 @@ exports.uploadDataset = async (req, res) => {
         cSkipped++;
         const m = mergeTeacher(ex, r.teacher);
         if (m.action === 'fill') fills.push({ updateOne: { filter: { _id: ex._id }, update: { $set: { teacher: m.teacher, teacherSource: 'import' } } } });
+        // a class list says who teaches each section: both names when a section has two teachers
+        if (parsed.classList && !ex.teacherLocked) secT.push({ updateOne: { filter: { _id: ex._id }, update: { $set: { sectionTeachers: r.sectionTeachers || '' } } } });
         continue;
       }
       if (r.fromRegistrations && haveCodeComp.has(`${r.code}|${r.component}`)) { queued.add(r.fullCode); cSkipped++; continue; }
@@ -237,6 +256,7 @@ exports.uploadDataset = async (req, res) => {
         ...(r.department ? { department: r.department } : {}),
         ...(r.level ? { level: r.level } : {}),
         noExam: !!r.noExam, noTimetable: !!r.noTimetable,
+        ...(r.sectionTeachers ? { sectionTeachers: r.sectionTeachers } : {}),
         ...(r.fromRegistrations ? { fromRegistrations: true } : {}),
         // ERP class list: the section's program batches + its ERP size (seating by section)
         ...(Array.isArray(r.programBatches) ? { programBatches: r.programBatches, erpEnrolled: Number(r.enrolled) || 0 } : {}),
@@ -250,6 +270,7 @@ exports.uploadDataset = async (req, res) => {
       }
     }
     if (fills.length) { const bw = await Course.bulkWrite(fills, { ordered: false }); tFilled = bw.modifiedCount || 0; }
+    if (secT.length) await Course.bulkWrite(secT, { ordered: false });
     progress(45, 'Saving student registrations…');
 
     // Student registrations (per-student name + program + courses) — this is what
@@ -288,7 +309,9 @@ exports.uploadDataset = async (req, res) => {
     }
     // enrollment = students actually registered in each course (fresh count)
     // (also after a class list: its sections take their exact sizes and batches from the students' sections)
-    const recount = studentRegistrations.length || (parsed.classList && await StudentRegistration.exists({ sections: { $exists: true, $ne: {} } }));
+    // (a class list WITH its students already gives every class its exact size: no recount)
+    const roster = !!(parsed.regMeta && parsed.regMeta.roster);
+    const recount = !roster && (studentRegistrations.length || (parsed.classList && await StudentRegistration.exists({ sections: { $exists: true, $ne: {} } })));
     if (recount) { try { await require('../utils/enrollment').recomputeEnrollment(); } catch (e) { console.error('enrollment:', e.message); } }
     // every teacher gets a 4-digit Faculty ID + Faculty Portal login (faculty123)
     try { await require('../utils/facultyImport').ensureFacultyAccounts(); } catch (e) { console.error('faculty logins:', e.message); }

@@ -64,7 +64,7 @@ function planSections(courses, students) {
   const secs = new Map();   // CODE → Map(letter → { batches:Set('ABBR|TERM'), target })
   for (const c of courses || []) {
     const code = up(c.code); const L = up(c.section);
-    if (!code || !/^[A-Z]$/.test(L)) continue;
+    if (!code || !/^[A-Z][A-Z0-9 ]{0,19}$/.test(L)) continue;
     const n = Number(c.erpEnrolled != null ? c.erpEnrolled : c.enrolled) || 0;
     if (!secs.has(code)) secs.set(code, new Map());
     const m = secs.get(code);

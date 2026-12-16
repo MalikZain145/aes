@@ -112,6 +112,7 @@ export default function DataImport() {
           ['ERP student course list with sections', ['Department/Center', 'Academic Program', 'Code (Reg No)', 'Name', 'Student Status', 'Registered Courses']],
           ['Student-wise registration report', ['Student ID', 'Student Name', 'Academic Program', 'Batch Intake', 'Courses with Names']],
           ['ERP class list / teacher allocation', ['Code', 'Name', 'Academic Term', 'Primary Faculty', 'Enrolled Students', 'Program Batch (optional)']],
+          ['ERP class list with students (one file = everything)', ['Code', 'Name', 'Academic Term', 'Primary Faculty', 'Enrolled Students', 'Program Batch', 'Students/Student']],
           ['Course-wise enrolment report', ['Course Code', 'Course Title', 'Credit Hours', 'Enrolled Students', 'Meta Details']],
           ['Timetable dataset', ['Code', 'Name', 'Class Section', 'Academic Term', 'Primary Faculty', 'Enrolled Students', 'Component', 'Program Batch', 'Credit Hours']],
         ].map(([label, cols]) => (

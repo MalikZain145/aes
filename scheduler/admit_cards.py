@@ -337,6 +337,7 @@ def build_teacher_map(config: dict) -> dict:
                 data = json.load(f)
             lec_votes, lab_votes = defaultdict(Counter), defaultdict(Counter)
             sec_votes = defaultdict(Counter)   # (code, letter) -> Counter(teacher), lectures
+            sec_both = {}                      # (code, letter) -> "T1 / T2"
             for c in (data.get("courses", []) if isinstance(data, dict) else []):
                 code = ds._extract_course_code(c.get("code") or c.get("fullCode") or "")
                 teacher = _clean_teacher(c.get("teacher"))
@@ -347,12 +348,16 @@ def build_teacher_map(config: dict) -> dict:
                     else:
                         lec_votes[code][teacher] += w
                         L = str(c.get("section") or "").strip().upper()
-                        if re.fullmatch(r"[A-Z]", L):
+                        if re.fullmatch(r"[A-Z][A-Z0-9 ]{0,19}", L):
+                            # a section the ERP lists with two teachers carries both ("T1 / T2")
+                            st = str(c.get("sectionTeachers") or "").strip()
+                            if st:
+                                sec_both[(code, L)] = st
                             sec_votes[(code, L)][teacher] += w
             for code in set(lec_votes) | set(lab_votes):
                 votes[code] = lec_votes[code] if lec_votes.get(code) else lab_votes[code]
             for k, cnt in sec_votes.items():
-                _SEC_TEACHER[k] = cnt.most_common(1)[0][0]
+                _SEC_TEACHER[k] = sec_both.get(k) or cnt.most_common(1)[0][0]
         except Exception:
             pass
 
